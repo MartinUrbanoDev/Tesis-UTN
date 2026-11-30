@@ -1,0 +1,157 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Habitacion, EstadoHabitacion } from '@/data/habitaciones';
+import { TRANSICIONES } from '@/reglas/habitaciones';
+
+// Texto que se muestra para cada estado (RN03)
+const ETIQUETAS: Record<EstadoHabitacion, string> = {
+  LIBRE: 'Libre',
+  OCUPADA: 'Ocupada',
+  EN_LIMPIEZA: 'En limpieza',
+  CLAUSURADA: 'Clausurada',
+};
+
+// Texto de cada botón según el cambio de estado (sección 3.5)
+function textoBoton(origen: EstadoHabitacion, destino: EstadoHabitacion): string {
+  if (destino === 'CLAUSURADA') return 'Clausurar';
+  if (origen === 'LIBRE' && destino === 'OCUPADA') return 'Registrar ingreso';
+  if (origen === 'OCUPADA' && destino === 'EN_LIMPIEZA') return 'Registrar salida';
+  if (origen === 'EN_LIMPIEZA' && destino === 'LIBRE') return 'Confirmar limpieza';
+  if (origen === 'CLAUSURADA' && destino === 'EN_LIMPIEZA') return 'Rehabilitar';
+  return ETIQUETAS[destino];
+}
+
+// Arma el texto de las camas, por ejemplo "2 simples + 1 cucheta"
+function textoCamas(habitacion: Habitacion): string {
+  const partes: string[] = [];
+  const plural = (n: number, palabra: string) => `${n} ${palabra}${n === 1 ? '' : 's'}`;
+
+  if (habitacion.camasMatrimoniales > 0) partes.push(plural(habitacion.camasMatrimoniales, 'matrimonial'));
+  if (habitacion.camasSimples > 0) partes.push(plural(habitacion.camasSimples, 'simple'));
+  if (habitacion.cuchetas > 0) partes.push(plural(habitacion.cuchetas, 'cucheta'));
+
+  return partes.join(' + ');
+}
+
+// Plazas: simple = 1, matrimonial = 2, cucheta = 2 (RN01)
+function plazas(habitacion: Habitacion): number {
+  return habitacion.camasSimples + habitacion.camasMatrimoniales * 2 + habitacion.cuchetas * 2;
+}
+
+// Muestra "Depto 5" para departamentos y "101" para habitaciones
+function nombre(habitacion: Habitacion): string {
+  return habitacion.tipo === 'DEPARTAMENTO' ? `Depto ${habitacion.numero}` : `${habitacion.numero}`;
+}
+
+export default function TablaHabitaciones() {
+  const [lista, setLista] = useState<Habitacion[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState<number | null>(null);
+
+  // Pide las habitaciones a la API (GET /api/habitaciones)
+  async function cargar() {
+    try {
+      const respuesta = await fetch('/api/habitaciones', { cache: 'no-store' });
+      const json = await respuesta.json();
+      if (!respuesta.ok) throw new Error(json.error ?? 'No se pudieron cargar las habitaciones');
+      setLista(json.datos);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargar();
+  }, []);
+
+  // Cambia el estado con la API (PATCH /api/habitaciones/[id]/estado).
+  // Las reglas de la sección 3.5 y la hora de limpieza (RN05) las controla el back.
+  async function cambiarEstado(habitacion: Habitacion, destino: EstadoHabitacion) {
+    if (
+      destino === 'CLAUSURADA' &&
+      !confirm(`¿Seguro que querés clausurar la ${nombre(habitacion)}? No se va a poder ocupar hasta rehabilitarla.`)
+    ) {
+      return;
+    }
+
+    setEnviando(habitacion.id);
+    setAviso(null);
+
+    try {
+      const respuesta = await fetch(`/api/habitaciones/${habitacion.id}/estado`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado: destino }),
+      });
+      const json = await respuesta.json();
+
+      if (!respuesta.ok) {
+        setAviso(json.error ?? 'No se pudo cambiar el estado');
+        return;
+      }
+
+      setAviso(`${nombre(habitacion)}: ahora está ${ETIQUETAS[destino].toLowerCase()}.`);
+      await cargar();
+    } catch {
+      setAviso('No se pudo conectar con el servidor.');
+    } finally {
+      setEnviando(null);
+    }
+  }
+
+  if (cargando) return <p>Cargando habitaciones…</p>;
+  if (error) return <p className="aviso">{error}</p>;
+  if (lista.length === 0) return <p>Todavía no hay habitaciones cargadas.</p>;
+
+  return (
+    <>
+      {aviso && <p className="aviso">{aviso}</p>}
+
+      <table className="tabla">
+        <thead>
+          <tr>
+            <th>N°</th>
+            <th>Tipo</th>
+            <th>Ubicación</th>
+            <th>Camas</th>
+            <th>Capacidad</th>
+            <th>Estado</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lista.map((habitacion) => (
+            <tr key={habitacion.id} className={habitacion.estado}>
+              <td>{nombre(habitacion)}</td>
+              <td>{habitacion.tipo === 'DEPARTAMENTO' ? 'Departamento' : 'Habitación'}</td>
+              <td>{habitacion.ubicacion}</td>
+              <td>{textoCamas(habitacion)}</td>
+              <td>{plazas(habitacion)} pers.</td>
+              <td>
+                <span className="etiqueta">{ETIQUETAS[habitacion.estado]}</span>
+              </td>
+              <td>
+                {TRANSICIONES[habitacion.estado].map((destino) => (
+                  <button
+                    key={destino}
+                    className={destino === 'CLAUSURADA' ? 'boton boton-secundario' : 'boton'}
+                    disabled={enviando === habitacion.id}
+                    onClick={() => cambiarEstado(habitacion, destino)}
+                  >
+                    {textoBoton(habitacion.estado, destino)}
+                  </button>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
