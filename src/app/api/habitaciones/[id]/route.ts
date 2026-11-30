@@ -26,8 +26,22 @@ export async function GET(
         }
 
         const result = await pool.query(
-            `SELECT * FROM habitacion
-             WHERE id_habitacion = $1`,
+            `SELECT
+                h.id_habitacion AS "id",
+                h.tipo,
+                h.numero,
+                e.codigo AS "estado",
+                h.ubicacion,
+                h.camas_simples AS "camasSimples",
+                h.camas_matrimoniales AS "camasMatrimoniales",
+                h.cuchetas,
+                h.plazas,
+                h.precio_base AS "precioBase",
+                h.fecha_hora_ultimo_cambio AS "fechaHoraUltimoCambio"
+             FROM habitacion h
+             INNER JOIN estado_habitacion e
+                ON h.id_estado_habitacion = e.id_estado_habitacion
+             WHERE h.id_habitacion = $1`,
             [id]
         )
 
@@ -53,6 +67,7 @@ export async function GET(
 // PUT: Modificar los datos del inventario de una habitación.
 // El estado NO se cambia acá: se cambia con PATCH /api/habitaciones/[id]/estado,
 // que controla la tabla de la sección 3.5 y la hora de limpieza (RN05).
+// Las plazas no se mandan: las calcula la base (RN01).
 export async function PUT(
     request: Request,
     { params }: Contexto
@@ -70,33 +85,36 @@ export async function PUT(
         const body = await request.json()
 
         const {
+            tipo,
             numero,
-            cantidad_camas,
-            plazas,
-            precio_base
+            ubicacion,
+            camasSimples,
+            camasMatrimoniales,
+            cuchetas,
+            precioBase
         } = body
 
-        if (
-            numero == null ||
-            cantidad_camas == null ||
-            plazas == null ||
-            precio_base == null
-        ) {
+        const simples = Number(camasSimples ?? 0)
+        const matrimoniales = Number(camasMatrimoniales ?? 0)
+        const cuchetasNum = Number(cuchetas ?? 0)
+        const esEnteroNoNegativo = (n: number) => Number.isInteger(n) && n >= 0
+
+        if (tipo == null || numero == null || !ubicacion) {
             return NextResponse.json(
-                { error: 'Todos los campos son obligatorios' },
+                { error: 'Tipo, número y ubicación son obligatorios' },
                 { status: 400 }
             )
         }
 
         if (
+            !['HABITACION', 'DEPARTAMENTO'].includes(tipo) ||
             !Number.isInteger(Number(numero)) ||
             Number(numero) <= 0 ||
-            !Number.isInteger(Number(cantidad_camas)) ||
-            Number(cantidad_camas) <= 0 ||
-            !Number.isInteger(Number(plazas)) ||
-            Number(plazas) <= 0 ||
-            !Number.isFinite(Number(precio_base)) ||
-            Number(precio_base) < 0
+            !esEnteroNoNegativo(simples) ||
+            !esEnteroNoNegativo(matrimoniales) ||
+            !esEnteroNoNegativo(cuchetasNum) ||
+            simples + matrimoniales + cuchetasNum === 0 ||
+            (precioBase != null && (!Number.isFinite(Number(precioBase)) || Number(precioBase) < 0))
         ) {
             return NextResponse.json(
                 { error: 'Los datos ingresados no son válidos' },
@@ -106,17 +124,23 @@ export async function PUT(
 
         const result = await pool.query(
             `UPDATE habitacion
-             SET numero = $1,
-                 cantidad_camas = $2,
-                 plazas = $3,
-                 precio_base = $4
-             WHERE id_habitacion = $5
-             RETURNING *`,
+             SET tipo = $1,
+                 numero = $2,
+                 ubicacion = $3,
+                 camas_simples = $4,
+                 camas_matrimoniales = $5,
+                 cuchetas = $6,
+                 precio_base = $7
+             WHERE id_habitacion = $8
+             RETURNING id_habitacion AS "id"`,
             [
+                tipo,
                 Number(numero),
-                Number(cantidad_camas),
-                Number(plazas),
-                Number(precio_base),
+                ubicacion,
+                simples,
+                matrimoniales,
+                cuchetasNum,
+                precioBase == null ? null : Number(precioBase),
                 id
             ]
         )
@@ -138,7 +162,7 @@ export async function PUT(
 
         if ((error as { code?: string }).code === '23505') {
             return NextResponse.json(
-                { error: 'Ya existe una habitación con ese número' },
+                { error: 'Ya existe una unidad de ese tipo con ese número' },
                 { status: 409 }
             )
         }
