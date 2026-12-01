@@ -105,3 +105,56 @@
   border-radius: 8px;
   margin-bottom: 14px;
 }
+
+/* Barra con el botón "Nueva habitación" */
+.barra {
+  margin-bottom: 14px;
+}
+
+/* Formulario de alta y edición */
+.formulario {
+  background: white;
+  border-radius: 12px;
+  padding: 20px 24px;
+  margin-bottom: 18px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.formulario h2 {
+  font-size: 20px;
+  margin: 0 0 14px;
+}
+
+.campos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 18px;
+}
+
+.campos label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #333;
+}
+
+.campos input,
+.campos select {
+  padding: 8px 10px;
+  border: 1px solid #ccd2cf;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.capacidad {
+  margin: 14px 0;
+  color: #2f4f3e;
+}
+
+.acciones {
+  display: flex;
+  gap: 4px;
+}
