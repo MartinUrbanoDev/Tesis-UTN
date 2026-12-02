@@ -66,3 +66,32 @@ h1 {
 .descripcion {
   font-size: 14px;
 }
+
+/* Barra de menú (aparece en todas las páginas) */
+.menu {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #2f4f3e;
+  padding: 14px 40px;
+}
+
+.menu a {
+  color: white;
+  text-decoration: none;
+}
+
+.menu-logo {
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.menu-links {
+  display: flex;
+  gap: 24px;
+  font-size: 15px;
+}
+
+.menu-links a:hover {
+  text-decoration: underline;
+}

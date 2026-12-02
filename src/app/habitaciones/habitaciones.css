@@ -111,7 +111,7 @@
   margin-bottom: 14px;
 }
 
-/* Formulario de alta y edición */
+/* Formularios */
 .formulario {
   background: white;
   border-radius: 12px;
@@ -157,4 +157,58 @@
 .acciones {
   display: flex;
   gap: 4px;
+}
+
+/* Tarjeta del huésped encontrado por DNI */
+.tarjeta-huesped {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #eef8f0;
+  border-left: 6px solid #2f9a4c;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+
+/* Ventana emergente: fondo oscuro que tapa la pantalla */
+.modal-fondo {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+/* La ventana en sí */
+.modal {
+  background: white;
+  border-radius: 14px;
+  padding: 24px 28px;
+  width: min(560px, 92vw);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.modal h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.modal p {
+  color: #555;
+  margin: 0 0 14px;
+}
+
+.modal .campos {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* Texto debajo de la etiqueta de estado (hora de limpieza) */
+.estado-detalle {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #6b5200;
 }
