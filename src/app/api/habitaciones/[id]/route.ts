@@ -99,6 +99,22 @@ export async function PUT(
         const cuchetasNum = Number(cuchetas ?? 0)
         const esEnteroNoNegativo = (n: number) => Number.isInteger(n) && n >= 0
 
+        // El precio es obligatorio y no puede ser negativo
+        // (DER, HABITACION: precio_base DECIMAL(10,2) NOT NULL, CHECK (precio_base >= 0))
+        if (precioBase == null || precioBase === '') {
+            return NextResponse.json(
+                { error: 'El precio es obligatorio' },
+                { status: 400 }
+            )
+        }
+
+        if (!Number.isFinite(Number(precioBase)) || Number(precioBase) < 0) {
+            return NextResponse.json(
+                { error: 'El precio no puede ser negativo' },
+                { status: 400 }
+            )
+        }
+        
         if (tipo == null || numero == null || !ubicacion) {
             return NextResponse.json(
                 { error: 'Tipo, número y ubicación son obligatorios' },
