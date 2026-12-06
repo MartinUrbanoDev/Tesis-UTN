@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Habitacion, EstadoHabitacion } from '@/data/habitaciones';
-import { TRANSICIONES } from '@/reglas/habitaciones';
+import { TRANSICIONES, MINUTOS_LIMPIEZA } from '@/reglas/habitaciones';
+import FormHabitacion from '@/components/FormHabitaciones';
 
 // Texto que se muestra para cada estado (RN03)
 const ETIQUETAS: Record<EstadoHabitacion, string> = {
@@ -44,14 +45,22 @@ function nombre(habitacion: Habitacion): string {
   return habitacion.tipo === 'DEPARTAMENTO' ? `Depto ${habitacion.numero}` : `${habitacion.numero}`;
 }
 
+function nombreLargo(habitacion: Habitacion): string {
+  return habitacion.tipo === 'DEPARTAMENTO' ? `Depto ${habitacion.numero}` : `Habitación ${habitacion.numero}`;
+}
+
 export default function TablaHabitaciones() {
   const [lista, setLista] = useState<Habitacion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState<number | null>(null);
+  // null = formulario cerrado, 'nueva' = alta, o la habitación que se está editando
+  const [formulario, setFormulario] = useState<'nueva' | Habitacion | null>(null);
+  // Hora actual, para calcular la hora de limpieza (RN05). Se actualiza cada 30 segundos.
+  const [ahora, setAhora] = useState<number | null>(null);
 
-  // Pide las habitaciones a la API (GET /api/habitaciones)
+  // Vuelve a pedir la lista (se usa después de guardar o cambiar un estado)
   async function cargar() {
     try {
       const respuesta = await fetch('/api/habitaciones', { cache: 'no-store' });
@@ -61,21 +70,49 @@ export default function TablaHabitaciones() {
       setError(null);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setCargando(false);
     }
   }
 
+  // Cuando se abre la página, pide las habitaciones a la API
   useEffect(() => {
-    cargar();
+    fetch('/api/habitaciones', { cache: 'no-store' })
+      .then((respuesta) => respuesta.json().then((json) => ({ ok: respuesta.ok, json })))
+      .then(({ ok, json }) => {
+        if (!ok) throw new Error(json.error ?? 'No se pudieron cargar las habitaciones');
+        setLista(json.datos);
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setCargando(false));
   }, []);
 
+  // Reloj del panel: toma la hora al abrir y la actualiza cada 30 segundos
+  useEffect(() => {
+    const actualizar = () => setAhora(Date.now());
+    const primera = setTimeout(actualizar, 0);
+    const intervalo = setInterval(actualizar, 30000);
+    return () => {
+      clearTimeout(primera);
+      clearInterval(intervalo);
+    };
+  }, []);
+
+  // Minutos que faltan para cumplir la hora de limpieza (RN05).
+  // null si no está en limpieza; 0 si ya se cumplió la hora.
+  function minutosRestantes(habitacion: Habitacion): number | null {
+    if (habitacion.estado !== 'EN_LIMPIEZA' || ahora === null) return null;
+    const transcurridos = (ahora - new Date(habitacion.fechaHoraUltimoCambio).getTime()) / 60000;
+    return Math.max(0, Math.ceil(MINUTOS_LIMPIEZA - transcurridos));
+  }
+
+  // Habitaciones que ya cumplieron la hora y esperan que el encargado confirme (RN05)
+  const limpiezaCumplida = lista.filter((h) => minutosRestantes(h) === 0);
+
   // Cambia el estado con la API (PATCH /api/habitaciones/[id]/estado).
-  // Las reglas de la sección 3.5 y la hora de limpieza (RN05) las controla el back.
+  // Las reglas de la sección 3.5 y la hora de limpieza (RN05) también las controla el back.
   async function cambiarEstado(habitacion: Habitacion, destino: EstadoHabitacion) {
     if (
       destino === 'CLAUSURADA' &&
-      !confirm(`¿Seguro que querés clausurar la ${nombre(habitacion)}? No se va a poder ocupar hasta rehabilitarla.`)
+      !confirm(`¿Seguro que querés clausurar la ${nombreLargo(habitacion)}? No se va a poder ocupar hasta rehabilitarla.`)
     ) {
       return;
     }
@@ -96,7 +133,7 @@ export default function TablaHabitaciones() {
         return;
       }
 
-      setAviso(`${nombre(habitacion)}: ahora está ${ETIQUETAS[destino].toLowerCase()}.`);
+      setAviso(`${nombreLargo(habitacion)}: ahora está ${ETIQUETAS[destino].toLowerCase()}.`);
       await cargar();
     } catch {
       setAviso('No se pudo conectar con el servidor.');
@@ -107,51 +144,112 @@ export default function TablaHabitaciones() {
 
   if (cargando) return <p>Cargando habitaciones…</p>;
   if (error) return <p className="aviso">{error}</p>;
-  if (lista.length === 0) return <p>Todavía no hay habitaciones cargadas.</p>;
 
   return (
     <>
+      <div className="barra">
+        {formulario === null && (
+          <button className="boton" onClick={() => setFormulario('nueva')}>
+            + Nueva habitación
+          </button>
+        )}
+      </div>
+
+      {formulario !== null && (
+        <FormHabitacion
+          key={formulario === 'nueva' ? 'nueva' : formulario.id}
+          habitacion={formulario === 'nueva' ? undefined : formulario}
+          onCancelar={() => setFormulario(null)}
+          onGuardada={async (mensaje) => {
+            setFormulario(null);
+            setAviso(mensaje);
+            await cargar();
+          }}
+        />
+      )}
+
+      {/* Aviso: ya se cumplió la hora de limpieza, el encargado tiene que confirmar (RN05) */}
+      {limpiezaCumplida.length > 0 && (
+        <p className="aviso">
+          ⚠ {limpiezaCumplida.map(nombreLargo).join(', ')}{' '}
+          {limpiezaCumplida.length === 1 ? 'ya cumplió' : 'ya cumplieron'} la hora de limpieza. Confirmá si{' '}
+          {limpiezaCumplida.length === 1 ? 'está lista' : 'están listas'}.
+        </p>
+      )}
+
       {aviso && <p className="aviso">{aviso}</p>}
 
-      <table className="tabla">
-        <thead>
-          <tr>
-            <th>N°</th>
-            <th>Tipo</th>
-            <th>Ubicación</th>
-            <th>Camas</th>
-            <th>Capacidad</th>
-            <th>Estado</th>
-            <th>Acción</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lista.map((habitacion) => (
-            <tr key={habitacion.id} className={habitacion.estado}>
-              <td>{nombre(habitacion)}</td>
-              <td>{habitacion.tipo === 'DEPARTAMENTO' ? 'Departamento' : 'Habitación'}</td>
-              <td>{habitacion.ubicacion}</td>
-              <td>{textoCamas(habitacion)}</td>
-              <td>{plazas(habitacion)} pers.</td>
-              <td>
-                <span className="etiqueta">{ETIQUETAS[habitacion.estado]}</span>
-              </td>
-              <td>
-                {TRANSICIONES[habitacion.estado].map((destino) => (
-                  <button
-                    key={destino}
-                    className={destino === 'CLAUSURADA' ? 'boton boton-secundario' : 'boton'}
-                    disabled={enviando === habitacion.id}
-                    onClick={() => cambiarEstado(habitacion, destino)}
-                  >
-                    {textoBoton(habitacion.estado, destino)}
-                  </button>
-                ))}
-              </td>
+      {lista.length === 0 ? (
+        <p>Todavía no hay habitaciones cargadas.</p>
+      ) : (
+        <table className="tabla">
+          <thead>
+            <tr>
+              <th>N°</th>
+              <th>Tipo</th>
+              <th>Ubicación</th>
+              <th>Camas</th>
+              <th>Capacidad</th>
+              <th>Precio</th>
+              <th>Estado</th>
+              <th>Acción</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {lista.map((habitacion) => {
+              const faltan = minutosRestantes(habitacion);
+
+              return (
+                <tr key={habitacion.id} className={habitacion.estado}>
+                  <td>{nombre(habitacion)}</td>
+                  <td>{habitacion.tipo === 'DEPARTAMENTO' ? 'Departamento' : 'Habitación'}</td>
+                  <td>{habitacion.ubicacion}</td>
+                  <td>{textoCamas(habitacion)}</td>
+                  <td>{plazas(habitacion)} pers.</td>
+                  <td>
+                    {habitacion.precioBase != null
+                      ? `$${Number(habitacion.precioBase).toLocaleString('es-AR')}`
+                      : '-'}
+                  </td>
+                  <td>
+                    <span className="etiqueta">{ETIQUETAS[habitacion.estado]}</span>
+                    {faltan !== null && faltan > 0 && (
+                      <div className="estado-detalle">No disponible – en limpieza · faltan {faltan} min</div>
+                    )}
+                    {faltan === 0 && <div className="estado-detalle">Limpieza cumplida</div>}
+                  </td>
+                  <td>
+                    {TRANSICIONES[habitacion.estado].map((destino) => {
+                      // Durante la hora de limpieza no se puede pasar a libre (RN05)
+                      const esperandoLimpieza =
+                        habitacion.estado === 'EN_LIMPIEZA' && destino === 'LIBRE' && faltan !== 0;
+
+                      return (
+                        <button
+                          key={destino}
+                          className={destino === 'CLAUSURADA' ? 'boton boton-secundario' : 'boton'}
+                          disabled={enviando === habitacion.id || esperandoLimpieza}
+                          title={
+                            esperandoLimpieza && faltan !== null
+                              ? `Faltan ${faltan} min para terminar la limpieza`
+                              : undefined
+                          }
+                          onClick={() => cambiarEstado(habitacion, destino)}
+                        >
+                          {textoBoton(habitacion.estado, destino)}
+                        </button>
+                      );
+                    })}
+                    <button className="boton boton-secundario" onClick={() => setFormulario(habitacion)}>
+                      Editar
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
     </>
   );
 }

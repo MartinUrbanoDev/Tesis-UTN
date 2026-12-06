@@ -122,9 +122,8 @@ export async function POST(request: Request) {
             )
         }
 
-        return NextResponse.json(
+               return NextResponse.json(
             { error: 'No se pudo registrar la habitación' },
-            { status: 500 }
         )
     }
 }

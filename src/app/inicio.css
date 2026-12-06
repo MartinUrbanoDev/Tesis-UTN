@@ -1,0 +1,63 @@
+.inicio {
+  display: block;
+  min-height: auto;
+  text-align: left;
+  padding: 48px 40px;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+
+.inicio h1 {
+  font-size: 34px;
+  margin-bottom: 4px;
+  color: #2f4f3e;
+}
+
+.inicio-subtitulo {
+  color: #666;
+  margin-bottom: 32px;
+}
+
+.inicio-tarjetas {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.inicio-tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: white;
+  border-radius: 14px;
+  padding: 22px 24px;
+  border-top: 6px solid #2f4f3e;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.inicio-tarjeta:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+}
+
+.inicio-tarjeta h2 {
+  font-size: 20px;
+  margin: 0;
+}
+
+.inicio-tarjeta p {
+  color: #555;
+  font-size: 14px;
+  margin: 0;
+  flex: 1;
+}
+
+.inicio-tarjeta span {
+  color: #2f4f3e;
+  font-weight: 600;
+  font-size: 14px;
+}
