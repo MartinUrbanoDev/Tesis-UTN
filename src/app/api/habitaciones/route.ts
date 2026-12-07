@@ -67,7 +67,22 @@ export async function POST(request: Request) {
                 { status: 400 }
             )
         }
+  
+        // El precio es obligatorio y no puede ser negativo
+        // (DER, HABITACION: precio_base DECIMAL(10,2) NOT NULL, CHECK (precio_base >= 0))
+        if (precioBase == null || precioBase === '') {
+            return NextResponse.json(
+                { error: 'El precio es obligatorio' },
+                { status: 400 }
+            )
+        }
 
+        if (!Number.isFinite(Number(precioBase)) || Number(precioBase) < 0) {
+            return NextResponse.json(
+                { error: 'El precio no puede ser negativo' },
+                { status: 400 }
+            )
+        }
         // Validar datos
         if (
             !['HABITACION', 'DEPARTAMENTO'].includes(tipo) ||

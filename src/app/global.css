@@ -1,4 +1,3 @@
-
 * {
   margin: 0;
   padding: 0;
@@ -16,58 +15,7 @@ body {
   color: #263445;
 }
 
-.inicio {
-  min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 20px;
-}
-
-.contenedor {
-  background: white;
-  padding: 50px;
-  border-radius: 15px;
-  text-align: center;
-  max-width: 550px;
-  width: 100%;
-  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.08);
-}
-
-h1 {
-  font-size: 32px;
-  margin-bottom: 12px;
-  color: #244b63;
-}
-
-.contenedor > p {
-  color: #687786;
-}
-
-.estado {
-  margin: 30px 0 20px;
-  padding: 15px;
-  background: #e8f7ed;
-  color: #23834b;
-  border-radius: 8px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-}
-
-.punto {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #23834b;
-}
-
-.descripcion {
-  font-size: 14px;
-}
-
-/* Barra de menú (aparece en todas las páginas) */
+/* Barra de menú (aparece en todas las páginas, menos el login) */
 .menu {
   display: flex;
   justify-content: space-between;
@@ -88,10 +36,25 @@ h1 {
 
 .menu-links {
   display: flex;
+  align-items: center;
   gap: 24px;
   font-size: 15px;
 }
 
 .menu-links a:hover {
   text-decoration: underline;
+}
+
+.menu-salir {
+  background: transparent;
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.menu-salir:hover {
+  background: rgba(255, 255, 255, 0.15);
 }
