@@ -218,7 +218,7 @@ export default function IngresoPage() {
     setGuardando(true);
 
     try {
-      const respuesta = await fetch('/api/estadias', {
+      const respuesta = await fetch('/api/ingreso', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
