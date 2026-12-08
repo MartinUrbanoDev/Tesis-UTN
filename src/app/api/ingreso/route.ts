@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import { pool } from '@/lib/db';
-import { NOMBRE_COOKIE } from '@/lib/sesion';
+import { usuarioDeLaSesion } from '@/lib/sesion';
+
+// Check-in de una estadía sin reserva previa (RN14).
+// Guarda en una sola transacción: huéspedes nuevos, ESTADIA y un DETALLE_ESTADIA por huésped,
+// y pasa las habitaciones a OCUPADA (RN04 y RN08). Si algo falla, no se guarda nada.
 
 interface HuespedPayload {
-  idHuesped: number | null;
+  idHuesped: number | null; // null = huésped nuevo
   dni: string;
   nombre: string;
   apellido: string;
@@ -18,183 +21,177 @@ interface IngresoPayload {
   huespedes?: HuespedPayload[];
 }
 
-function obtenerIdUsuarioDesdeCookie(valorCookie: string | undefined): number | null {
-  if (!valorCookie) return null;
-  const [idParte] = valorCookie.split('.');
-  const id = Number(idParte);
-  return Number.isInteger(id) && id > 0 ? id : null;
+// DNI como texto, sin puntos ni espacios (DER: HUESPED.dni VARCHAR(20))
+function limpiarDni(dni: unknown): string {
+  return String(dni ?? '').replace(/[.\s]/g, '').toUpperCase();
+}
+
+function responderError(mensaje: string, status: number) {
+  return NextResponse.json({ error: mensaje }, { status });
 }
 
 export async function POST(request: Request) {
+  // 1) Solo el encargado con sesión iniciada registra ingresos (RN04 y RN07)
+  const idUsuario = await usuarioDeLaSesion();
+  if (!idUsuario) {
+    return responderError('Iniciá sesión para registrar un ingreso.', 401);
+  }
+
+  let body: IngresoPayload;
+  try {
+    body = (await request.json()) as IngresoPayload;
+  } catch {
+    return responderError('Los datos enviados no son válidos.', 400);
+  }
+
+  const dniResponsable = limpiarDni(body.dniResponsable);
+  const fechaSalidaPrevista = String(body.fechaSalidaPrevista ?? '').trim();
+  const huespedes = Array.isArray(body.huespedes) ? body.huespedes : [];
+
+  // ----- Controles antes de tocar la base -----
+
+  // Una estadía incluye uno o más huéspedes (RN16)
+  if (huespedes.length === 0) {
+    return responderError('Agregá al menos un huésped.', 400);
+  }
+
+  // 6) Sin huéspedes repetidos (DER: DETALLE_ESTADIA UNIQUE (id_estadia, id_huesped, fecha_desde))
+  const dnis = huespedes.map((h) => limpiarDni(h.dni));
+  if (dnis.some((d) => !d)) {
+    return responderError('Todos los huéspedes tienen que tener DNI.', 400);
+  }
+  if (new Set(dnis).size !== dnis.length) {
+    return responderError('Hay un huésped repetido en la lista.', 400);
+  }
+
+  // Un único responsable, que figura entre los huéspedes (RN14)
+  if (!dniResponsable || !dnis.includes(dniResponsable)) {
+    return responderError('Elegí un huésped responsable que figure en la estadía.', 400);
+  }
+
+  // Fecha de salida prevista obligatoria (RN26)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaSalidaPrevista)) {
+    return responderError('La fecha de salida prevista es obligatoria.', 400);
+  }
+
+  // Cada huésped asignado a una habitación (RN22)
+  if (huespedes.some((h) => !Number.isInteger(Number(h.idHabitacion)) || Number(h.idHabitacion) <= 0)) {
+    return responderError('Asigná una habitación a cada huésped.', 400);
+  }
+
   const client = await pool.connect();
 
+  // Deshace la transacción y responde con el error
+  async function cancelar(mensaje: string, status: number) {
+    await client.query('ROLLBACK');
+    return responderError(mensaje, status);
+  }
+
   try {
-    const body = (await request.json()) as IngresoPayload;
-    const dniResponsable = String(body.dniResponsable ?? '').replace(/[.\s]/g, '').toUpperCase();
-    const fechaSalidaPrevista = String(body.fechaSalidaPrevista ?? '').trim();
-    const huespedes = Array.isArray(body.huespedes) ? body.huespedes : [];
-
-    if (huespedes.length === 0) {
-      return NextResponse.json({ error: 'Agregá al menos un huésped.' }, { status: 400 });
-    }
-
-    if (!dniResponsable || !huespedes.some((h) => h.dni === dniResponsable)) {
-      return NextResponse.json(
-        { error: 'Elegí un huésped responsable que figure en la estadía.' },
-        { status: 400 }
-      );
-    }
-
-    if (!fechaSalidaPrevista) {
-      return NextResponse.json({ error: 'La fecha de salida prevista es obligatoria.' }, { status: 400 });
-    }
-
-    if (huespedes.some((h) => !h.idHabitacion)) {
-      return NextResponse.json({ error: 'Asigná una habitación a cada huésped.' }, { status: 400 });
-    }
-
-    const almacen = await cookies();
-    const cookieSesion = almacen.get(NOMBRE_COOKIE)?.value;
-    let idUsuario = obtenerIdUsuarioDesdeCookie(cookieSesion);
-
-    if (!idUsuario) {
-      const userRes = await client.query(
-        `SELECT id_usuario FROM usuario WHERE nombre_usuario = 'encargado' LIMIT 1`
-      );
-      idUsuario = userRes.rows[0]?.id_usuario ?? null;
-    }
-
-    if (!idUsuario) {
-      return NextResponse.json({ error: 'No se pudo identificar al usuario encargado.' }, { status: 401 });
-    }
-
     await client.query('BEGIN');
 
-    // 1. Verificar que todas las habitaciones elegidas existan y estén LIBRES (id_estado_habitacion = 1)
-    const idsHabitacionUnicos = [...new Set(huespedes.map((h) => Number(h.idHabitacion)))];
+    // La fecha del check-in se toma en hora de Argentina
+    await client.query("SET LOCAL TIME ZONE 'America/Argentina/Buenos_Aires'");
 
-    for (const idHab of idsHabitacionUnicos) {
+    // 3) La salida prevista tiene que ser posterior al check-in
+    //    (RN26 y DER: CHECK fecha_salida_prevista > CAST(check_in AS DATE))
+    const fechaRes = await client.query('SELECT $1::date > CURRENT_DATE AS valida', [fechaSalidaPrevista]);
+    if (!fechaRes.rows[0].valida) {
+      return await cancelar('La fecha de salida prevista tiene que ser posterior a hoy.', 400);
+    }
+
+    // ----- Habitaciones: existen, están LIBRES y alcanzan las plazas -----
+    const idsHabitacion = [...new Set(huespedes.map((h) => Number(h.idHabitacion)))];
+
+    for (const idHab of idsHabitacion) {
+      // 4) El estado se busca por código, no por número de id
       const habRes = await client.query(
-        `SELECT id_habitacion, numero, id_estado_habitacion
-         FROM habitacion
-         WHERE id_habitacion = $1
-         FOR UPDATE`,
+        `SELECT h.id_habitacion, h.tipo, h.numero, h.plazas, e.codigo
+         FROM habitacion h
+         INNER JOIN estado_habitacion e ON e.id_estado_habitacion = h.id_estado_habitacion
+         WHERE h.id_habitacion = $1
+         FOR UPDATE OF h`,
         [idHab]
       );
 
       const hab = habRes.rows[0];
       if (!hab) {
-        await client.query('ROLLBACK');
-        return NextResponse.json({ error: 'Una de las habitaciones elegidas no existe.' }, { status: 400 });
+        return await cancelar('Una de las habitaciones elegidas no existe.', 400);
       }
 
-      if (Number(hab.id_estado_habitacion) !== 1) {
-        await client.query('ROLLBACK');
-        return NextResponse.json(
-          { error: `La habitación ${hab.numero} no está libre.` },
-          { status: 409 }
-        );
+      const nombreHab = hab.tipo === 'DEPARTAMENTO' ? `El depto ${hab.numero}` : `La habitación ${hab.numero}`;
+
+      // Solo se asignan habitaciones LIBRES: ni en limpieza (RN05), ni clausuradas (RN21), ni ocupadas
+      if (hab.codigo !== 'LIBRE') {
+        return await cancelar(`${nombreHab} no está disponible.`, 409);
+      }
+
+      // 2) No más huéspedes que plazas (RN19)
+      const cantidad = huespedes.filter((h) => Number(h.idHabitacion) === idHab).length;
+      if (cantidad > Number(hab.plazas)) {
+        return await cancelar(`${nombreHab} tiene ${hab.plazas} plazas y se asignaron ${cantidad} huéspedes.`, 400);
       }
     }
 
-    // 2. Guardar o recuperar cada huésped y mapear DNI -> id_huesped
-    const mapaIdHuesped = new Map<string, number>();
+    // ----- Huéspedes: se usa el existente o se crea el nuevo -----
+    const idPorDni = new Map<string, number>();
 
     for (const h of huespedes) {
-      const dniLimpio = String(h.dni ?? '').replace(/[.\s]/g, '').toUpperCase();
+      const dni = limpiarDni(h.dni);
+
+      const existente = await client.query('SELECT id_huesped FROM huesped WHERE dni = $1', [dni]);
+
+      if (existente.rows[0]) {
+        // 5) Si ya existe, se usa tal cual: sus datos se guardan una sola vez
+        //    y se editan desde la pantalla de Huéspedes (RN17)
+        idPorDni.set(dni, Number(existente.rows[0].id_huesped));
+        continue;
+      }
+
+      // Huésped nuevo: nombre y apellido obligatorios (DER: HUESPED)
       const nombre = String(h.nombre ?? '').trim();
       const apellido = String(h.apellido ?? '').trim();
       const telefono = h.telefono ? String(h.telefono).trim() : null;
 
-      if (!dniLimpio || !nombre || !apellido) {
-        await client.query('ROLLBACK');
-        return NextResponse.json(
-          { error: 'DNI, nombre y apellido son obligatorios en todos los huéspedes.' },
-          { status: 400 }
-        );
+      if (!nombre || !apellido) {
+        return await cancelar(`Faltan el nombre o el apellido del huésped con DNI ${dni}.`, 400);
       }
 
-      const existente = await client.query(
-        `SELECT id_huesped FROM huesped WHERE dni = $1`,
-        [dniLimpio]
+      const nuevo = await client.query(
+        `INSERT INTO huesped (dni, nombre, apellido, telefono)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id_huesped`,
+        [dni, nombre, apellido, telefono]
       );
-
-      let idHuespedFinal: number;
-
-      if (existente.rows[0]) {
-        idHuespedFinal = Number(existente.rows[0].id_huesped);
-        await client.query(
-          `UPDATE huesped
-           SET nombre = $1, apellido = $2, telefono = $3
-           WHERE id_huesped = $4`,
-          [nombre, apellido, telefono, idHuespedFinal]
-        );
-      } else {
-        const insertHuesped = await client.query(
-          `INSERT INTO huesped (dni, nombre, apellido, telefono)
-           VALUES ($1, $2, $3, $4)
-           RETURNING id_huesped`,
-          [dniLimpio, nombre, apellido, telefono]
-        );
-        idHuespedFinal = Number(insertHuesped.rows[0].id_huesped);
-      }
-
-      mapaIdHuesped.set(dniLimpio, idHuespedFinal);
+      idPorDni.set(dni, Number(nuevo.rows[0].id_huesped));
     }
 
-    const idHuespedResponsable = mapaIdHuesped.get(dniResponsable);
-    if (!idHuespedResponsable) {
-      await client.query('ROLLBACK');
-      return NextResponse.json({ error: 'No se encontró el huésped responsable.' }, { status: 400 });
-    }
-
-    // 3. Crear la estadía (EN_CURSO, check_in = ahora)
-    const insertEstadia = await client.query(
-      `INSERT INTO estadia (
-         id_reserva,
-         id_usuario,
-         id_huesped_responsable,
-         fecha_salida_prevista,
-         check_in,
-         check_out,
-         estado
-       )
-       VALUES (NULL, $1, $2, $3::date, NOW(), NULL, 'EN_CURSO')
+    // ----- Estadía: EN_CURSO, check-in = ahora, sin reserva (DER: ESTADIA) -----
+    const estadiaRes = await client.query(
+      `INSERT INTO estadia (id_reserva, id_usuario, id_huesped_responsable, fecha_salida_prevista, check_in, estado)
+       VALUES (NULL, $1, $2, $3::date, NOW(), 'EN_CURSO')
        RETURNING id_estadia`,
-      [idUsuario, idHuespedResponsable, fechaSalidaPrevista]
+      [idUsuario, idPorDni.get(dniResponsable), fechaSalidaPrevista]
     );
+    const idEstadia = Number(estadiaRes.rows[0].id_estadia);
 
-    const idEstadia = Number(insertEstadia.rows[0].id_estadia);
-
-    // 4. Insertar un detalle_estadia por cada huésped
+    // ----- Un detalle por huésped con su habitación (RN16 y RN22; DER: DETALLE_ESTADIA) -----
     for (const h of huespedes) {
-      const dniLimpio = String(h.dni ?? '').replace(/[.\s]/g, '').toUpperCase();
-      const idHuespedFinal = mapaIdHuesped.get(dniLimpio)!;
-      const idHabitacionFinal = Number(h.idHabitacion);
-
       await client.query(
-        `INSERT INTO detalle_estadia (
-           id_estadia,
-           id_huesped,
-           id_habitacion,
-           fecha_desde,
-           fecha_hasta
-         )
-         VALUES ($1, $2, $3, NOW(), NULL)`,
-        [idEstadia, idHuespedFinal, idHabitacionFinal]
+        `INSERT INTO detalle_estadia (id_estadia, id_huesped, id_habitacion, fecha_desde)
+         VALUES ($1, $2, $3, NOW())`,
+        [idEstadia, idPorDni.get(limpiarDni(h.dni)), Number(h.idHabitacion)]
       );
     }
 
-    // 5. Pasar las habitaciones asignadas a OCUPADA (id_estado_habitacion = 2)
-    for (const idHab of idsHabitacionUnicos) {
-      await client.query(
-        `UPDATE habitacion
-         SET id_estado_habitacion = 2,
-             fecha_hora_ultimo_cambio = NOW()
-         WHERE id_habitacion = $1`,
-        [idHab]
-      );
-    }
+    // ----- Las habitaciones pasan a OCUPADA y se guarda la fecha y hora del cambio (RN04 y RN08) -----
+    await client.query(
+      `UPDATE habitacion
+       SET id_estado_habitacion = (SELECT id_estado_habitacion FROM estado_habitacion WHERE codigo = 'OCUPADA'),
+           fecha_hora_ultimo_cambio = NOW()
+       WHERE id_habitacion = ANY($1::int[])`,
+      [idsHabitacion]
+    );
 
     await client.query('COMMIT');
 
@@ -202,13 +199,10 @@ export async function POST(request: Request) {
       { mensaje: 'Ingreso registrado correctamente.', idEstadia },
       { status: 201 }
     );
-  } catch (error) {
+  } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    console.error('Error al registrar ingreso:', error);
-    return NextResponse.json(
-      { error: 'No se pudo registrar el ingreso.' },
-      { status: 500 }
-    );
+    console.error('Error al registrar ingreso:', err);
+    return responderError('No se pudo registrar el ingreso.', 500);
   } finally {
     client.release();
   }
