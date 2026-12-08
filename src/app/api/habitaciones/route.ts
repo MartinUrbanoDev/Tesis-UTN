@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
+import { usuarioDeLaSesion } from '@/lib/sesion'
 
 // GET: Obtener todas las habitaciones.
 // Los nombres van con "comillas" para que lleguen igual que en el front (camasSimples, estado, etc.)
@@ -43,6 +44,10 @@ export async function GET() {
 // Toda unidad nueva arranca en estado LIBRE. Las plazas las calcula la base (RN01).
 export async function POST(request: Request) {
     try {
+        // Solo el encargado con sesión iniciada puede dar de alta (RN04 y RN07)
+    if (!(await usuarioDeLaSesion())) {
+        return NextResponse.json({ error: 'Iniciá sesión.' }, { status: 401 })
+    }
         const body = await request.json()
 
         const {
