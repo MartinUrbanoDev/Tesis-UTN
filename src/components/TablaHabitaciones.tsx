@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Habitacion, EstadoHabitacion } from '@/data/habitaciones';
 import { TRANSICIONES, MINUTOS_LIMPIEZA } from '@/reglas/habitaciones';
 import FormHabitacion from '@/components/FormHabitaciones';
@@ -50,6 +51,7 @@ function nombreLargo(habitacion: Habitacion): string {
 }
 
 export default function TablaHabitaciones() {
+  const router = useRouter();
   const [lista, setLista] = useState<Habitacion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,9 +109,53 @@ export default function TablaHabitaciones() {
   // Habitaciones que ya cumplieron la hora y esperan que el encargado confirme (RN05)
   const limpiezaCumplida = lista.filter((h) => minutosRestantes(h) === 0);
 
+  // Registra el check-out (POST /api/salida): cierra la estadía y pasa la habitación a limpieza (RN15)
+  async function registrarSalida(habitacion: Habitacion) {
+    if (!confirm(`¿Registrar la salida de la ${nombreLargo(habitacion)}? Se cierra la estadía de sus huéspedes.`)) {
+      return;
+    }
+
+    setEnviando(habitacion.id);
+    setAviso(null);
+
+    try {
+      const respuesta = await fetch('/api/salida', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idHabitacion: habitacion.id }),
+      });
+      const json = await respuesta.json();
+
+      if (!respuesta.ok) {
+        setAviso(json.error ?? 'No se pudo registrar la salida.');
+        return;
+      }
+
+      setAviso(json.mensaje ?? 'Salida registrada.');
+      await cargar();
+    } catch {
+      setAviso('No se pudo conectar con el servidor.');
+    } finally {
+      setEnviando(null);
+    }
+  }
+
   // Cambia el estado con la API (PATCH /api/habitaciones/[id]/estado).
   // Las reglas de la sección 3.5 y la hora de limpieza (RN05) también las controla el back.
   async function cambiarEstado(habitacion: Habitacion, destino: EstadoHabitacion) {
+    // Ocupar una habitación es registrar el ingreso de sus huéspedes:
+    // una habitación está ocupada solo si tiene una estadía abierta
+    if (habitacion.estado === 'LIBRE' && destino === 'OCUPADA') {
+      router.push(`/ingreso?habitacion=${habitacion.id}`);
+      return;
+    }
+
+    // La salida es el check-out (RN15)
+    if (habitacion.estado === 'OCUPADA' && destino === 'EN_LIMPIEZA') {
+      await registrarSalida(habitacion);
+      return;
+    }
+
     if (
       destino === 'CLAUSURADA' &&
       !confirm(`¿Seguro que querés clausurar la ${nombreLargo(habitacion)}? No se va a poder ocupar hasta rehabilitarla.`)

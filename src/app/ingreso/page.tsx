@@ -55,6 +55,8 @@ export default function IngresoPage() {
   const [asignaciones, setAsignaciones] = useState<Asignacion[]>([]);
   const [dniResponsable, setDniResponsable] = useState<string | null>(null);
   const [fechaSalida, setFechaSalida] = useState('');
+  // Habitación elegida desde el panel (/ingreso?habitacion=...)
+  const [habitacionElegida, setHabitacionElegida] = useState<number | null>(null);
   // Fecha mínima del calendario (mañana). Se calcula al tocar el campo, no al dibujar la página.
   const [minFecha, setMinFecha] = useState('');
 
@@ -72,14 +74,18 @@ export default function IngresoPage() {
   const [guardando, setGuardando] = useState(false);
 
   // Trae las habitaciones; las que no están LIBRES se muestran deshabilitadas con el motivo.
-  // Si se llegó desde Huéspedes (/ingreso?dni=...), el DNI viene ya escrito.
+  // Si se llegó desde Huéspedes (?dni=...) o desde el panel (?habitacion=...), viene ya cargado.
   useEffect(() => {
-    const dniInicial = new URLSearchParams(window.location.search).get('dni');
+    const parametros = new URLSearchParams(window.location.search);
+    const dniInicial = parametros.get('dni');
+    const habitacionInicial = Number(parametros.get('habitacion'));
+
     fetch('/api/habitaciones', { cache: 'no-store' })
       .then((respuesta) => respuesta.json())
       .then((json) => {
         setHabitaciones(json.datos ?? []);
         if (dniInicial) setDniBuscado(dniInicial);
+        if (Number.isInteger(habitacionInicial) && habitacionInicial > 0) setHabitacionElegida(habitacionInicial);
       })
       .catch(() => setError('No se pudieron cargar las habitaciones.'));
   }, []);
@@ -93,12 +99,13 @@ export default function IngresoPage() {
   const libres = habitaciones.filter((h) => h.estado === 'LIBRE');
 
   // Agrega un huésped a la lista. El primero queda como responsable (RN14).
+  // Si se llegó desde el panel, se le asigna esa habitación.
   function agregar(h: HuespedLista) {
     if (asignaciones.some((a) => a.huesped.dni === h.dni)) {
       setError('Ese huésped ya está en la lista.');
       return;
     }
-    setAsignaciones((lista) => [...lista, { huesped: h, idHabitacion: null }]);
+    setAsignaciones((lista) => [...lista, { huesped: h, idHabitacion: habitacionElegida }]);
     if (dniResponsable === null) setDniResponsable(h.dni);
     setDniBuscado('');
     setEncontrado(null);
@@ -246,6 +253,7 @@ export default function IngresoPage() {
       setAsignaciones([]);
       setDniResponsable(null);
       setFechaSalida('');
+      setHabitacionElegida(null);
       await recargarHabitaciones();
     } catch {
       setError('No se pudo conectar con el servidor.');
