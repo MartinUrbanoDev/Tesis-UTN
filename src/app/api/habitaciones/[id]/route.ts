@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
+import { usuarioDeLaSesion } from '@/lib/sesion'
 
 type Contexto = {
     params: Promise<{ id: string }>
@@ -73,6 +74,10 @@ export async function PUT(
     { params }: Contexto
 ) {
     try {
+        // Solo el encargado con sesión iniciada puede modificar (RN04 y RN07)
+    if (!(await usuarioDeLaSesion())) {
+        return NextResponse.json({ error: 'Iniciá sesión.' }, { status: 401 })
+    }
         const { id } = await params
 
         if (!idValido(id)) {

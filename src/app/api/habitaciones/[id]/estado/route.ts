@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { validarCambio, TRANSICIONES, EstadoHabitacion } from '@/reglas/habitaciones'
+import { usuarioDeLaSesion } from '@/lib/sesion'
 
 type Contexto = {
     params: Promise<{ id: string }>
@@ -14,6 +15,10 @@ export async function PATCH(
     { params }: Contexto
 ) {
     try {
+        // Solo el encargado con sesión iniciada puede cambiar el estado (RN04)
+    if (!(await usuarioDeLaSesion())) {
+        return NextResponse.json({ error: 'Iniciá sesión.' }, { status: 401 })
+    }
         const { id } = await params
 
         if (!Number.isInteger(Number(id)) || Number(id) <= 0) {
