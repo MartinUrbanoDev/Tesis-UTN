@@ -51,13 +51,26 @@ export default function FormPago({
       .catch(() => setError('No se pudieron cargar las formas de pago.'));
   }, []);
 
+  // RN13: la seña es un monto fijo (30 % del total). Si una línea es SEÑA, su monto se pone solo
+  // y no se puede escribir, así no hay errores de tipeo. Solo puede haber una línea de seña.
   function cambiar(i: number, cambios: Partial<Linea>) {
-    setLineas((l) => l.map((linea, j) => (j === i ? { ...linea, ...cambios } : linea)));
+    setLineas((l) =>
+      l.map((linea, j) => {
+        if (j !== i) return linea;
+        const nueva = { ...linea, ...cambios };
+        if (cambios.concepto === 'SEÑA' && sena !== null) nueva.monto = sena;
+        if (cambios.concepto === 'SALDO' && linea.concepto === 'SEÑA') nueva.monto = '';
+        return nueva;
+      })
+    );
   }
 
+  // Las líneas que se agregan son de saldo (la seña va en una sola línea)
   function agregarLinea() {
-    setLineas((l) => [...l, { concepto: conceptoInicial, idFormaPago: '', monto: '', nroComprobante: '' }]);
+    setLineas((l) => [...l, { concepto: 'SALDO', idFormaPago: '', monto: '', nroComprobante: '' }]);
   }
+
+  const hayLineaSena = lineas.some((l) => l.concepto === 'SEÑA');
 
   function quitarLinea(i: number) {
     setLineas((l) => l.filter((_, j) => j !== i));
@@ -89,7 +102,10 @@ export default function FormPago({
           idEstadia: idEstadia ?? null,
           observacion,
           confirmado,
-          detalles: lineas.map((l) => ({ ...l, monto: Number(l.monto) })),
+          detalles: lineas.map((l) => ({
+            ...l,
+            monto: l.concepto === 'SEÑA' && sena !== null ? sena : Number(l.monto),
+          })),
         }),
       });
       const json = await r.json();
@@ -130,10 +146,8 @@ export default function FormPago({
             return (
               <tr key={i}>
                 <td>
-                  <select value={l.concepto} onChange={(e) => cambiar(i, { concepto: e.target.value as ConceptoPago })}>
-                    {sena !== null && <option value="SEÑA">Seña</option>}
-                    <option value="SALDO">Saldo</option>
-                  </select>
+                  {/* El concepto no se elige: si falta la seña es SEÑA; si ya está pagada (o es una estadía), SALDO */}
+                  <b>{l.concepto === 'SEÑA' ? 'Seña' : 'Saldo'}</b>
                 </td>
                 <td>
                   <select
@@ -149,14 +163,19 @@ export default function FormPago({
                   </select>
                 </td>
                 <td>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={l.monto}
-                    onChange={(e) => cambiar(i, { monto: e.target.value === '' ? '' : Number(e.target.value) })}
-                    style={{ width: 120 }}
-                  />
+                  {l.concepto === 'SEÑA' && sena !== null ? (
+                    // La seña no se escribe: es el 30 % del total
+                    <b title="La seña es el 30 % del total">{pesos(sena)}</b>
+                  ) : (
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={l.monto}
+                      onChange={(e) => cambiar(i, { monto: e.target.value === '' ? '' : Number(e.target.value) })}
+                      style={{ width: 120 }}
+                    />
+                  )}
                 </td>
                 <td>
                   {pideComprobante ? (
@@ -183,11 +202,14 @@ export default function FormPago({
         </tbody>
       </table>
 
-      <div className="acciones" style={{ marginTop: 10 }}>
-        <button type="button" className="boton boton-secundario" onClick={agregarLinea}>
-          + Otra forma de pago
-        </button>
-      </div>
+      {/* La seña se paga en una sola línea; el saldo se puede dividir en varias formas de pago */}
+      {!hayLineaSena && (
+        <div className="acciones" style={{ marginTop: 10 }}>
+          <button type="button" className="boton boton-secundario" onClick={agregarLinea}>
+            + Otra forma de pago
+          </button>
+        </div>
+      )}
 
       <div className="campos" style={{ marginTop: 14 }}>
         <label>

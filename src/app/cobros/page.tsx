@@ -16,6 +16,7 @@ interface EstadiaFila {
   responsable: string;
   responsableDni: string;
   habitaciones: string | null;
+  idsHabitacion: number[];
   huespedes: number;
   total: number;
   pagado: number;
@@ -125,9 +126,20 @@ export default function CobrosPage() {
                 <td>{pesos(e.pagado)}</td>
                 <td>{pesos(Math.max(e.total - e.pagado, 0))}</td>
                 <td>
-                  <button className="boton boton-secundario" onClick={() => abrir(e.id)}>
-                    Pagos
-                  </button>
+                  <div className="acciones">
+                    <button className="boton boton-secundario" onClick={() => abrir(e.id)}>
+                      Pagos
+                    </button>
+                    {/* Atajo al panel con solo su habitación, para registrar la salida (check-out) */}
+                    {e.estado === 'EN_CURSO' && e.idsHabitacion?.length > 0 && (
+                      <Link
+                        className="boton boton-secundario"
+                        href={`/habitaciones?ver=${e.idsHabitacion.join(',')}&de=${encodeURIComponent(e.responsable)}`}
+                      >
+                        Ir a la habitación
+                      </Link>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

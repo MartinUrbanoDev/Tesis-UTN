@@ -50,6 +50,7 @@ interface Reserva {
   enFechaDeIngreso: boolean;
   vencida: boolean;
   idEstadia: number | null;
+  idsHabitacionEstadia: number[];
   cliente: { id: number; dni: string; nombre: string; apellido: string; telefono: string | null; correo: string | null; esAfiliado: boolean };
   detalles: DetalleReserva[];
   pagos: Pago[];
@@ -291,6 +292,17 @@ export default function ReservaPage() {
           </button>
         )}
         {reserva.idEstadia && <span className="chip">Check-in hecho (estadía N° {reserva.idEstadia})</span>}
+        {/* Atajo al panel con solo sus habitaciones, para registrar la salida (check-out) */}
+        {reserva.idsHabitacionEstadia?.length > 0 && (
+          <Link
+            className="boton boton-secundario"
+            href={`/habitaciones?ver=${reserva.idsHabitacionEstadia.join(',')}&de=${encodeURIComponent(
+              `${reserva.cliente.nombre} ${reserva.cliente.apellido}`
+            )}`}
+          >
+            Ir a la habitación
+          </Link>
+        )}
       </div>
 
       {/* Cliente */}

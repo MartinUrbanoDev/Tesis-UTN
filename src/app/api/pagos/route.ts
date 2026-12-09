@@ -106,8 +106,12 @@ export async function POST(request: Request) {
           // RN12: la seña se abona en un único pago
           if (senaRegistrada > 0) throw new ErrorNegocio('La seña de esta reserva ya está registrada.');
           // RN13: la seña equivale al 30 % del total
-          if (senaNueva !== sena) {
-            throw new ErrorNegocio(`La seña tiene que ser el 30 % del total: $${sena.toLocaleString('es-AR')}.`);
+          // (se compara con tolerancia de 1 centavo para evitar diferencias de redondeo)
+          if (Math.abs(senaNueva - sena) >= 0.01) {
+            throw new ErrorNegocio(
+              `La seña tiene que ser el 30 % del total: $${sena.toLocaleString('es-AR')} ` +
+                `(se ingresaron $${senaNueva.toLocaleString('es-AR')}).`
+            );
           }
           // El pago de la seña confirma la reserva (RN13)
           confirmaReserva = confirmado && r.estado_reserva === 'PENDIENTE';

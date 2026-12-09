@@ -14,5 +14,6 @@ export interface Habitacion {
   cuchetas: number;                // una cantidad
   precioBase: number | null;       // un número, o vacío
   fechaHoraUltimoCambio: string;   // la fecha escrita como texto
+  minutosEnEstado: number;         // minutos desde el último cambio (lo calcula la base)
   
 }

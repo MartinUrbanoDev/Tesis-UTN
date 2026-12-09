@@ -32,6 +32,13 @@ export async function POST(request: Request) {
     if (!nombre) throw new ErrorNegocio('El nombre es obligatorio.');
     if (nombre.length > 50 || descripcion.length > 200) throw new ErrorNegocio('Alguno de los datos es demasiado largo.');
 
+    // No se repite el nombre aunque cambien mayúsculas, minúsculas o espacios ("transferencia" = "Transferencia")
+    const repetida = await pool.query(
+      `SELECT 1 FROM forma_pago WHERE LOWER(TRIM(nombre)) = LOWER($1)`,
+      [nombre]
+    );
+    if (repetida.rows.length > 0) throw new ErrorNegocio('Ya existe una forma de pago con ese nombre.', 409);
+
     const res = await pool.query(
       `INSERT INTO forma_pago (nombre, descripcion) VALUES ($1, $2) RETURNING ${COLUMNAS}`,
       [nombre, descripcion || null]

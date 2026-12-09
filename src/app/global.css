@@ -60,3 +60,17 @@ body {
 .menu-salir:hover {
   background: rgba(255, 255, 255, 0.15);
 }
+
+/* Links dentro de las páginas (volver, nombre del cliente, "ver o editar", etc.):
+   mismo verde del sistema, sin el azul/violeta ni el subrayado por defecto del navegador.
+   No se aplica a los botones ni a las tarjetas del inicio, que tienen su propio estilo. */
+main a:not(.boton):not(.inicio-tarjeta),
+main a:not(.boton):not(.inicio-tarjeta):visited {
+  color: #2f6b4f;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+main a:not(.boton):not(.inicio-tarjeta):hover {
+  text-decoration: underline;
+}

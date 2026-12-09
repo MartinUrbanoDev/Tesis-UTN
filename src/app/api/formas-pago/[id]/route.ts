@@ -15,6 +15,13 @@ export async function PUT(request: Request, { params }: Contexto) {
     if (!nombre) throw new ErrorNegocio('El nombre es obligatorio.');
     if (nombre.length > 50 || descripcion.length > 200) throw new ErrorNegocio('Alguno de los datos es demasiado largo.');
 
+    // No se repite el nombre aunque cambien mayúsculas, minúsculas o espacios
+    const repetida = await pool.query(
+      `SELECT 1 FROM forma_pago WHERE LOWER(TRIM(nombre)) = LOWER($1) AND id_forma_pago <> $2`,
+      [nombre, id]
+    );
+    if (repetida.rows.length > 0) throw new ErrorNegocio('Ya existe una forma de pago con ese nombre.', 409);
+
     const res = await pool.query(
       `UPDATE forma_pago SET nombre = $1, descripcion = $2, activo = $3
        WHERE id_forma_pago = $4

@@ -9,7 +9,33 @@ import { COLUMNAS_CLIENTE, datosCliente, limpiarDni } from '@/lib/clientes';
 // RN18: el cliente es quien solicita la reserva; puede ser o no uno de los huéspedes.
 // No hay DELETE: el cliente queda asociado a sus reservas.
 
-// GET /api/clientes?dni=...  → busca un cliente por DNI
+// Datos de esa persona como huésped (si alguna vez hizo un check-in) y su alojamiento actual,
+// si está alojada ahora (estadía EN_CURSO con un detalle abierto).
+// Cliente y huésped son entidades distintas del DER: esto solo sirve para no volver a cargar
+// datos que el sistema ya tiene y para avisar si la persona ya está alojada.
+async function datosComoHuesped(dni: string) {
+  const huesped = await pool.query(
+    `SELECT dni, nombre, apellido, telefono FROM huesped WHERE dni = $1`,
+    [dni]
+  );
+  const alojamiento = await pool.query(
+    `SELECT hu.nombre || ' ' || hu.apellido AS "nombre",
+            STRING_AGG(DISTINCT CASE WHEN h.tipo = 'DEPARTAMENTO' THEN 'Depto ' ELSE 'Habitación ' END || h.numero, ', ') AS "habitaciones",
+            TO_CHAR(es.fecha_salida_prevista, 'YYYY-MM-DD') AS "fechaSalida"
+     FROM huesped hu
+     INNER JOIN detalle_estadia de ON de.id_huesped = hu.id_huesped AND de.fecha_hasta IS NULL
+     INNER JOIN estadia es ON es.id_estadia = de.id_estadia AND es.estado = 'EN_CURSO'
+     INNER JOIN habitacion h ON h.id_habitacion = de.id_habitacion
+     WHERE hu.dni = $1
+     GROUP BY hu.nombre, hu.apellido, es.id_estadia, es.fecha_salida_prevista
+     LIMIT 1`,
+    [dni]
+  );
+  return { huesped: huesped.rows[0] ?? null, alojamiento: alojamiento.rows[0] ?? null };
+}
+
+// GET /api/clientes?dni=...  → busca un cliente por DNI.
+//   Además devuelve "huesped" (sus datos si ya se alojó) y "alojamiento" (si está alojada ahora).
 // GET /api/clientes          → lista todos
 export async function GET(request: NextRequest) {
   try {
@@ -21,10 +47,14 @@ export async function GET(request: NextRequest) {
       if (!dni) throw new ErrorNegocio('Ingresá un DNI.');
 
       const result = await pool.query(`SELECT ${COLUMNAS_CLIENTE} FROM cliente WHERE dni = $1`, [dni]);
+      const { huesped, alojamiento } = await datosComoHuesped(dni);
       if (result.rows.length === 0) {
-        throw new ErrorNegocio('No hay ningún cliente con ese DNI.', 404);
+        return NextResponse.json(
+          { error: 'No hay ningún cliente con ese DNI.', huesped, alojamiento },
+          { status: 404 }
+        );
       }
-      return NextResponse.json({ datos: result.rows[0] });
+      return NextResponse.json({ datos: result.rows[0], huesped, alojamiento });
     }
 
     const result = await pool.query(`SELECT ${COLUMNAS_CLIENTE} FROM cliente ORDER BY apellido, nombre`);

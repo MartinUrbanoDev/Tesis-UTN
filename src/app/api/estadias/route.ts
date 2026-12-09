@@ -26,6 +26,9 @@ export async function GET(request: NextRequest) {
            (SELECT STRING_AGG(DISTINCT CASE WHEN h.tipo = 'DEPARTAMENTO' THEN 'Depto ' ELSE '' END || h.numero, ', ')
               FROM detalle_estadia de INNER JOIN habitacion h ON h.id_habitacion = de.id_habitacion
               WHERE de.id_estadia = es.id_estadia) AS "habitaciones",
+           (SELECT COALESCE(ARRAY_AGG(DISTINCT de.id_habitacion), '{}')
+              FROM detalle_estadia de
+              WHERE de.id_estadia = es.id_estadia AND de.fecha_hasta IS NULL) AS "idsHabitacion",
            (SELECT COUNT(DISTINCT de.id_huesped) FROM detalle_estadia de WHERE de.id_estadia = es.id_estadia)::int AS "huespedes",
            COALESCE((
              SELECT SUM(h.precio_base * x.noches)

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Menu from "@/components/Menu";
 import "./global.css";
 
@@ -15,7 +16,11 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body>
-        <Menu />
+        {/* El menú lee la ruta actual (usePathname), que solo se conoce al abrir la página:
+            con cacheComponents, Next pide que vaya dentro de <Suspense> para no bloquear el resto. */}
+        <Suspense fallback={null}>
+          <Menu />
+        </Suspense>
         {children}
       </body>
     </html>

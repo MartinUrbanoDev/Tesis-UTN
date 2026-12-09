@@ -57,3 +57,13 @@ COMMIT;
 -- Para verificar:
 -- SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
 -- WHERE conrelid IN ('reserva'::regclass, 'cabecera_pago'::regclass) AND contype = 'c';
+
+-- ------------------------------------------------------------------
+-- Agregado: el concepto DEVOLUCION (RN27) tiene que estar permitido en DETALLE_PAGO.
+-- La base solo aceptaba SEÑA y SALDO, y por eso fallaba la cancelación con devolución.
+-- Ejecutar aparte (es independiente de lo anterior).
+BEGIN;
+ALTER TABLE detalle_pago DROP CONSTRAINT IF EXISTS detalle_pago_concepto_check;
+ALTER TABLE detalle_pago
+  ADD CONSTRAINT detalle_pago_concepto_check CHECK (concepto IN ('SEÑA', 'SALDO', 'DEVOLUCION'));
+COMMIT;

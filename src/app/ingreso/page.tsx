@@ -73,6 +73,10 @@ export default function IngresoPage() {
 
   // Ventana emergente para un DNI no registrado
   const [modal, setModal] = useState<{ dni: string; nombre: string; apellido: string; telefono: string } | null>(null);
+  // Los datos de la ventana se completaron con los que ya tenía como cliente (de una reserva)
+  const [desdeCliente, setDesdeCliente] = useState(false);
+  // La persona ya está alojada en otra estadía en curso: se avisa y se ofrece hacer una reserva
+  const [yaAlojado, setYaAlojado] = useState<{ dni: string; nombre: string; habitaciones: string; fechaSalida: string } | null>(null);
   const [errorModal, setErrorModal] = useState<string | null>(null);
 
   const [aviso, setAviso] = useState<string | null>(null);
@@ -156,16 +160,31 @@ export default function IngresoPage() {
 
     setBuscando(true);
     try {
-      const respuesta = await fetch(`/api/huespedes?dni=${encodeURIComponent(dni)}`, { cache: 'no-store' });
+      // Se busca como huésped y, a la vez, como cliente (para saber si está alojado ahora
+      // y para no volver a cargar los datos de alguien que ya reservó)
+      const [respuesta, respuestaCliente] = await Promise.all([
+        fetch(`/api/huespedes?dni=${encodeURIComponent(dni)}`, { cache: 'no-store' }),
+        fetch(`/api/clientes?dni=${encodeURIComponent(dni)}`, { cache: 'no-store' }),
+      ]);
       const json = await respuesta.json();
+      const jsonCliente = await respuestaCliente.json().catch(() => ({}));
+
+      // Ya está alojado en una estadía en curso: no puede estar en dos habitaciones a la vez
+      if (jsonCliente?.alojamiento) {
+        setYaAlojado({ dni, ...jsonCliente.alojamiento });
+        return;
+      }
 
       if (respuesta.ok) {
         // Registrado: se muestran sus datos guardados
         setEncontrado(json.datos);
       } else if (respuesta.status === 404) {
-        // No registrado: se abre la ventana para completar sus datos
+        // No registrado como huésped: se abre la ventana para completar sus datos.
+        // Si ya es cliente (reservó alguna vez), se completa con esos datos.
+        const c = respuestaCliente.ok ? jsonCliente.datos : null;
         setErrorModal(null);
-        setModal({ dni, nombre: '', apellido: '', telefono: '' });
+        setDesdeCliente(Boolean(c));
+        setModal({ dni, nombre: c?.nombre ?? '', apellido: c?.apellido ?? '', telefono: c?.telefono ?? '' });
       } else {
         setError(json.error ?? 'No se pudo buscar el huésped.');
       }
@@ -447,13 +466,48 @@ export default function IngresoPage() {
         {guardando ? 'Registrando…' : 'Confirmar ingreso'}
       </button>
 
+      {/* La persona ya está alojada: no puede estar en dos estadías a la vez. Se ofrece hacer una reserva. */}
+      {yaAlojado && (
+        <div className="modal-fondo">
+          <div className="modal">
+            <h2>Esta persona ya está alojada</h2>
+            <p>
+              <b>{yaAlojado.nombre}</b> está alojada en <b>{yaAlojado.habitaciones}</b> hasta el{' '}
+              <b>{yaAlojado.fechaSalida.split('-').reverse().join('/')}</b>, así que no se puede registrar otro ingreso.
+            </p>
+            <p>¿Desea hacer una reserva para otras fechas?</p>
+            <div className="acciones" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="boton boton-secundario"
+                onClick={() => {
+                  setYaAlojado(null);
+                  setDniBuscado('');
+                }}
+              >
+                No
+              </button>
+              <Link className="boton" href={`/reservas/nueva?cliente=${encodeURIComponent(yaAlojado.dni)}`}>
+                Sí, hacer una reserva
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Caso 2: el DNI no está registrado → ventana emergente para completar sus datos */}
       {modal && (
         <div className="modal-fondo">
           <form className="modal" onSubmit={agregarNuevo}>
             <h2>Huésped no registrado</h2>
             <p>
-              El DNI <b>{modal.dni}</b> no está registrado. Por favor, completá sus datos.
+              {desdeCliente ? (
+                <>Esta persona ya hizo una reserva: sus datos se completaron con los que ya estaban guardados. Revisalos y agregala.</>
+              ) : (
+                <>
+                  El DNI <b>{modal.dni}</b> no está registrado. Por favor, completá sus datos.
+                </>
+              )}
             </p>
 
             <div className="campos">

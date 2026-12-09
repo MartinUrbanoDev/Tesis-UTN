@@ -43,6 +43,27 @@ export function responderError(error: unknown, mensajeGeneral: string) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   console.error(mensajeGeneral, error);
+
+  // Errores de la base de datos: se explica qué control rechazó el dato,
+  // así en pantalla se ve la causa y no solo "No se pudo…".
+  const pg = error as { code?: string; constraint?: string };
+  if (pg?.code === '23514') {
+    const pendienteSql = pg.constraint?.startsWith('cabecera_pago') || pg.constraint?.startsWith('reserva');
+    return NextResponse.json(
+      {
+        error:
+          `${mensajeGeneral} La base de datos rechazó el dato (control "${pg.constraint ?? 'CHECK'}").` +
+          (pendienteSql ? ' Falta ejecutar en la base el archivo bd/correcciones_devolucion.sql.' : ''),
+      },
+      { status: 409 }
+    );
+  }
+  if (pg?.code === '23503') {
+    return NextResponse.json(
+      { error: `${mensajeGeneral} Uno de los datos hace referencia a algo que no existe (control "${pg.constraint ?? 'FK'}").` },
+      { status: 409 }
+    );
+  }
   return NextResponse.json({ error: mensajeGeneral }, { status: 500 });
 }
 

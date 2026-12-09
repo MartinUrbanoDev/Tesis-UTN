@@ -18,7 +18,10 @@ export async function GET() {
                 h.cuchetas,
                 h.plazas,
                 h.precio_base AS "precioBase",
-                h.fecha_hora_ultimo_cambio AS "fechaHoraUltimoCambio"
+                h.fecha_hora_ultimo_cambio AS "fechaHoraUltimoCambio",
+                -- Minutos en el estado actual, calculados por la base (RN05: la limpieza dura 60 min).
+                -- Así no depende de la zona horaria del navegador.
+                EXTRACT(EPOCH FROM (now() - h.fecha_hora_ultimo_cambio))::float8 / 60 AS "minutosEnEstado"
             FROM habitacion h
             INNER JOIN estado_habitacion e
                 ON h.id_estado_habitacion = e.id_estado_habitacion

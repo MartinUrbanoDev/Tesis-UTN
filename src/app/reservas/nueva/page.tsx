@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CANALES, Canal, montoSena, noches, PORCENTAJE_SENA, redondear } from '@/reglas/reservas';
-import { fechaLocal, nombreUnidad, pesos } from '@/lib/formato';
+import { fecha, fechaLocal, nombreUnidad, pesos } from '@/lib/formato';
 import '../../habitaciones/habitaciones.css';
 
 interface Cliente {
@@ -42,6 +42,29 @@ interface Elegida {
 
 const CLIENTE_VACIO = { dni: '', nombre: '', apellido: '', telefono: '', correo: '', esAfiliado: false };
 
+// Datos que ya tiene el sistema de esa persona como huésped (DER: HUESPED)
+interface HuespedConocido {
+  dni: string;
+  nombre: string;
+  apellido: string;
+  telefono: string | null;
+}
+
+// Si la persona está alojada ahora
+interface Alojamiento {
+  nombre: string;
+  habitaciones: string;
+  fechaSalida: string;
+}
+
+// Resultado de buscar un DNI, guardado mientras se pregunta si quiere otra reserva
+interface Busqueda {
+  dni: string;
+  cliente: Cliente | null;
+  huesped: HuespedConocido | null;
+  alojamiento: Alojamiento | null;
+}
+
 // Nueva reserva (RN09, RN10, RN11, RN19, RN20, RN21, RN23, RN25).
 // 1) cliente por DNI; 2) fechas y canal; 3) habitaciones disponibles en esas fechas, personas y precio por noche.
 export default function NuevaReservaPage() {
@@ -52,6 +75,10 @@ export default function NuevaReservaPage() {
   const [cliente, setCliente] = useState<Cliente | null>(null);
   const [modalCliente, setModalCliente] = useState<typeof CLIENTE_VACIO | null>(null);
   const [errorModal, setErrorModal] = useState<string | null>(null);
+  // La ventana de cliente se completó con los datos que ya tenía como huésped
+  const [desdeHuesped, setDesdeHuesped] = useState(false);
+  // La persona ya está alojada: se pregunta si quiere hacer otra reserva antes de seguir
+  const [preguntaAlojado, setPreguntaAlojado] = useState<Busqueda | null>(null);
 
   // 2. Fechas y canal
   const [fechaEntrada, setFechaEntrada] = useState('');
@@ -74,8 +101,14 @@ export default function NuevaReservaPage() {
     fetch(`/api/clientes?dni=${encodeURIComponent(dni)}`, { cache: 'no-store' })
       .then((r) => r.json().then((json) => ({ ok: r.ok, json })))
       .then(({ ok, json }) => {
-        if (ok) setCliente(json.datos);
-        else setDniBuscado(dni);
+        // Si no es cliente todavía, se abre la ventana completada con sus datos de huésped (si los hay)
+        setDniBuscado(dni);
+        seguirConCliente({
+          dni,
+          cliente: ok ? json.datos : null,
+          huesped: json.huesped ?? null,
+          alojamiento: json.alojamiento ?? null,
+        });
       })
       .catch(() => {});
   }, []);
@@ -91,14 +124,42 @@ export default function NuevaReservaPage() {
     try {
       const r = await fetch(`/api/clientes?dni=${encodeURIComponent(dni)}`, { cache: 'no-store' });
       const json = await r.json();
-      if (r.ok) setCliente(json.datos);
-      else if (r.status === 404) {
-        setErrorModal(null);
-        setModalCliente({ ...CLIENTE_VACIO, dni });
-      } else setError(json.error ?? 'No se pudo buscar el cliente.');
+      if (!r.ok && r.status !== 404) {
+        setError(json.error ?? 'No se pudo buscar el cliente.');
+        return;
+      }
+      const busqueda: Busqueda = {
+        dni,
+        cliente: r.ok ? json.datos : null,
+        huesped: json.huesped ?? null,
+        alojamiento: json.alojamiento ?? null,
+      };
+      // Si ya está alojada, primero se pregunta si quiere hacer otra reserva
+      if (busqueda.alojamiento) setPreguntaAlojado(busqueda);
+      else seguirConCliente(busqueda);
     } catch {
       setError('No se pudo conectar con el servidor.');
     }
+  }
+
+  // Con el resultado de la búsqueda: si ya es cliente se elige; si no, se abre la ventana para
+  // registrarlo, completada con los datos que ya tiene el sistema si alguna vez se alojó.
+  function seguirConCliente(busqueda: Busqueda) {
+    setPreguntaAlojado(null);
+    if (busqueda.cliente) {
+      setCliente(busqueda.cliente);
+      return;
+    }
+    setErrorModal(null);
+    const h = busqueda.huesped;
+    setDesdeHuesped(h !== null);
+    setModalCliente({
+      ...CLIENTE_VACIO,
+      dni: busqueda.dni,
+      nombre: h?.nombre ?? '',
+      apellido: h?.apellido ?? '',
+      telefono: h?.telefono ?? '',
+    });
   }
 
   // RN09: se registra el cliente (puede hacerse antes de su primera reserva)
@@ -387,13 +448,52 @@ export default function NuevaReservaPage() {
         {guardando ? 'Guardando…' : 'Registrar reserva'}
       </button>
 
+      {/* La persona ya está alojada: se pregunta si quiere hacer otra reserva */}
+      {preguntaAlojado?.alojamiento && (
+        <div className="modal-fondo">
+          <div className="modal">
+            <h2>Esta persona ya está alojada</h2>
+            <p>
+              <b>{preguntaAlojado.alojamiento.nombre}</b> está alojada en{' '}
+              <b>{preguntaAlojado.alojamiento.habitaciones}</b> hasta el{' '}
+              <b>{fecha(preguntaAlojado.alojamiento.fechaSalida)}</b>.
+            </p>
+            <p>¿Desea hacer otra reserva para otras fechas?</p>
+            <div className="acciones" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="boton boton-secundario"
+                onClick={() => {
+                  setPreguntaAlojado(null);
+                  setDniBuscado('');
+                }}
+              >
+                No
+              </button>
+              <button type="button" className="boton" onClick={() => seguirConCliente(preguntaAlojado)}>
+                Sí, hacer otra reserva
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Cliente no registrado: ventana para cargarlo (RN09) */}
       {modalCliente && (
         <div className="modal-fondo">
           <form className="modal" onSubmit={registrarCliente}>
-            <h2>Cliente no registrado</h2>
+            <h2>{desdeHuesped ? 'Registrar como cliente' : 'Cliente no registrado'}</h2>
             <p>
-              El DNI <b>{modalCliente.dni}</b> no está registrado. Por favor, completá sus datos.
+              {desdeHuesped ? (
+                <>
+                  Esta persona ya se alojó en la hostería: sus datos se completaron con los que ya estaban
+                  guardados. Revisalos, agregá el correo si lo tiene y confirmá para registrarla como cliente.
+                </>
+              ) : (
+                <>
+                  El DNI <b>{modalCliente.dni}</b> no está registrado. Por favor, completá sus datos.
+                </>
+              )}
             </p>
             <div className="campos">
               <label>

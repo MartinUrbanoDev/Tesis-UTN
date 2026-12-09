@@ -29,6 +29,10 @@ export async function GET(request: Request, { params }: Contexto) {
            (CURRENT_DATE >= r.fecha_entrada AND CURRENT_DATE < r.fecha_salida) AS "enFechaDeIngreso",
            ${RESERVA_VENCIDA} AS "vencida",
            (SELECT es.id_estadia FROM estadia es WHERE es.id_reserva = r.id_reserva) AS "idEstadia",
+           (SELECT COALESCE(ARRAY_AGG(DISTINCT de.id_habitacion), '{}')
+              FROM estadia es INNER JOIN detalle_estadia de ON de.id_estadia = es.id_estadia
+              WHERE es.id_reserva = r.id_reserva AND es.estado = 'EN_CURSO' AND de.fecha_hasta IS NULL
+           ) AS "idsHabitacionEstadia",
            json_build_object(
              'id', c.id_cliente, 'dni', c.dni, 'nombre', c.nombre, 'apellido', c.apellido,
              'telefono', c.telefono, 'correo', c.correo, 'esAfiliado', c.es_afiliado
