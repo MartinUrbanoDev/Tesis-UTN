@@ -1,9 +1,13 @@
 .login {
-  min-height: calc(100vh - 60px);
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+  /* Foto de Tafí del Valle, con un velo oscuro encima para que se lea bien la caja */
+  background:
+    linear-gradient(rgba(20, 35, 28, 0.45), rgba(20, 35, 28, 0.45)),
+    url('/tafi.jpg') center / cover no-repeat;
 }
 
 .login-caja {
