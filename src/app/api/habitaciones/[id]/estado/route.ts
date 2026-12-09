@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { validarCambio, TRANSICIONES, EstadoHabitacion } from '@/reglas/habitaciones'
 import { usuarioDeLaSesion } from '@/lib/sesion'
+import { RESERVA_ACTIVA } from '@/lib/disponibilidad'
 
 type Contexto = {
     params: Promise<{ id: string }>
@@ -75,9 +76,31 @@ export async function PATCH(
             [destino, id]
         )
 
+        // RN21: si se clausura una habitación que tiene reservas futuras, el encargado debe reubicarlas
+        let reservasAReubicar: unknown[] = []
+        if (destino === 'CLAUSURADA') {
+            const futuras = await pool.query(
+                `SELECT r.id_reserva AS "id",
+                        c.nombre || ' ' || c.apellido AS "cliente",
+                        TO_CHAR(r.fecha_entrada, 'YYYY-MM-DD') AS "fechaEntrada",
+                        TO_CHAR(r.fecha_salida, 'YYYY-MM-DD') AS "fechaSalida"
+                 FROM reserva r
+                 INNER JOIN detalle_reserva d ON d.id_reserva = r.id_reserva
+                 INNER JOIN cliente c ON c.id_cliente = r.id_cliente
+                 WHERE d.id_habitacion = $1
+                   AND r.estado_reserva IN ('PENDIENTE', 'CONFIRMADA')
+                   AND ${RESERVA_ACTIVA}
+                   AND r.fecha_salida > CURRENT_DATE
+                 ORDER BY r.fecha_entrada`,
+                [id]
+            )
+            reservasAReubicar = futuras.rows
+        }
+
         return NextResponse.json({
             mensaje: 'Estado actualizado correctamente',
-            datos: { ...result.rows[0], estado: destino }
+            datos: { ...result.rows[0], estado: destino },
+            reservasAReubicar
         })
 
     } catch (error) {

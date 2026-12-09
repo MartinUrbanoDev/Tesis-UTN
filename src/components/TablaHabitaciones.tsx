@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Habitacion, EstadoHabitacion } from '@/data/habitaciones';
-import { TRANSICIONES, MINUTOS_LIMPIEZA } from '@/reglas/habitaciones';
+import { TRANSICIONES, MINUTOS_LIMPIEZA, MINUTOS_CORRECCION, estadosParaCorregir } from '@/reglas/habitaciones';
 import FormHabitacion from '@/components/FormHabitaciones';
 
 // Texto que se muestra para cada estado (RN03)
@@ -13,6 +14,14 @@ const ETIQUETAS: Record<EstadoHabitacion, string> = {
   EN_LIMPIEZA: 'En limpieza',
   CLAUSURADA: 'Clausurada',
 };
+
+// Atajos del encabezado: un acceso directo por estado, con la cantidad entre paréntesis
+const ATAJOS: { estado: EstadoHabitacion; texto: string }[] = [
+  { estado: 'LIBRE', texto: 'Disponibles' },
+  { estado: 'OCUPADA', texto: 'Ocupadas' },
+  { estado: 'EN_LIMPIEZA', texto: 'En limpieza' },
+  { estado: 'CLAUSURADA', texto: 'Clausuradas' },
+];
 
 // Texto de cada botón según el cambio de estado (sección 3.5)
 function textoBoton(origen: EstadoHabitacion, destino: EstadoHabitacion): string {
@@ -61,6 +70,13 @@ export default function TablaHabitaciones() {
   const [formulario, setFormulario] = useState<'nueva' | Habitacion | null>(null);
   // Hora actual, para calcular la hora de limpieza (RN05). Se actualiza cada 30 segundos.
   const [ahora, setAhora] = useState<number | null>(null);
+  // RN21: reservas futuras de una habitación recién clausurada, que hay que reubicar
+  const [aReubicar, setAReubicar] = useState<{ id: number; cliente: string; fechaEntrada: string }[]>([]);
+  // Estado elegido en los atajos del encabezado (null = se ven todas)
+  const [filtro, setFiltro] = useState<EstadoHabitacion | null>(null);
+  // Corrección de un cambio registrado por error (sección 3.5)
+  const [corrigiendo, setCorrigiendo] = useState<{ habitacion: Habitacion; destino: EstadoHabitacion } | null>(null);
+  const [errorCorreccion, setErrorCorreccion] = useState<string | null>(null);
 
   // Vuelve a pedir la lista (se usa después de guardar o cambiar un estado)
   async function cargar() {
@@ -108,6 +124,54 @@ export default function TablaHabitaciones() {
 
   // Habitaciones que ya cumplieron la hora y esperan que el encargado confirme (RN05)
   const limpiezaCumplida = lista.filter((h) => minutosRestantes(h) === 0);
+
+  // Cantidad de habitaciones en cada estado, para los atajos
+  const cantidad = (estado: EstadoHabitacion) => lista.filter((h) => h.estado === estado).length;
+
+  // Estados a los que se puede volver al corregir: los que, según la tabla de la sección 3.5,
+  // pueden pasar al estado actual. OCUPADA no se ofrece: solo se llega con un check-in.
+  function opcionesCorreccion(habitacion: Habitacion): EstadoHabitacion[] {
+    return estadosParaCorregir(habitacion.estado).filter((e) => e !== 'OCUPADA');
+  }
+
+  // El botón "Corregir" aparece solo dentro de los 15 minutos siguientes al último cambio.
+  // Una habitación ocupada tiene huéspedes: ese cambio vino de un check-in y no se corrige desde el panel.
+  function puedeCorregir(habitacion: Habitacion): boolean {
+    if (ahora === null || habitacion.estado === 'OCUPADA') return false;
+    const minutos = (ahora - new Date(habitacion.fechaHoraUltimoCambio).getTime()) / 60000;
+    return minutos <= MINUTOS_CORRECCION && opcionesCorreccion(habitacion).length > 0;
+  }
+
+  function abrirCorreccion(habitacion: Habitacion) {
+    setErrorCorreccion(null);
+    setCorrigiendo({ habitacion, destino: opcionesCorreccion(habitacion)[0] });
+  }
+
+  async function confirmarCorreccion(e: React.FormEvent) {
+    e.preventDefault();
+    if (!corrigiendo) return;
+    setErrorCorreccion(null);
+    try {
+      const respuesta = await fetch(`/api/habitaciones/${corrigiendo.habitacion.id}/corregir`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado: corrigiendo.destino }),
+      });
+      const json = await respuesta.json();
+      if (!respuesta.ok) {
+        setErrorCorreccion(json.error ?? 'No se pudo corregir el cambio.');
+        return;
+      }
+      setCorrigiendo(null);
+      setAviso(`${nombreLargo(corrigiendo.habitacion)}: ${json.mensaje ?? 'cambio corregido.'}`);
+      await cargar();
+    } catch {
+      setErrorCorreccion('No se pudo conectar con el servidor.');
+    }
+  }
+
+  // Lo que se muestra en la tabla según el atajo elegido
+  const visibles = filtro === null ? lista : lista.filter((h) => h.estado === filtro);
 
   // Registra el check-out (POST /api/salida): cierra la estadía y pasa la habitación a limpieza (RN15)
   async function registrarSalida(habitacion: Habitacion) {
@@ -180,6 +244,7 @@ export default function TablaHabitaciones() {
       }
 
       setAviso(`${nombreLargo(habitacion)}: ahora está ${ETIQUETAS[destino].toLowerCase()}.`);
+      setAReubicar(destino === 'CLAUSURADA' ? json.reservasAReubicar ?? [] : []);
       await cargar();
     } catch {
       setAviso('No se pudo conectar con el servidor.');
@@ -193,6 +258,24 @@ export default function TablaHabitaciones() {
 
   return (
     <>
+      {/* Encabezado: accesos directos a cada estado con su cantidad */}
+      <div className="atajos">
+        {ATAJOS.map((a) => (
+          <button
+            key={a.estado}
+            className={`atajo ${a.estado}${filtro === a.estado ? ' activo' : ''}`}
+            onClick={() => setFiltro(filtro === a.estado ? null : a.estado)}
+          >
+            {a.texto} ({cantidad(a.estado)})
+          </button>
+        ))}
+        {filtro !== null && (
+          <button className="atajo todas" onClick={() => setFiltro(null)}>
+            Ver todas ({lista.length})
+          </button>
+        )}
+      </div>
+
       <div className="barra">
         {formulario === null && (
           <button className="boton" onClick={() => setFormulario('nueva')}>
@@ -225,8 +308,26 @@ export default function TablaHabitaciones() {
 
       {aviso && <p className="aviso">{aviso}</p>}
 
+      {/* RN21: si se clausura una habitación con reservas futuras, el encargado debe reubicarlas */}
+      {aReubicar.length > 0 && (
+        <div className="aviso">
+          ⚠ La habitación clausurada tiene reservas futuras. Reubicalas en otra habitación:
+          <ul style={{ margin: '6px 0 0 18px' }}>
+            {aReubicar.map((r) => (
+              <li key={r.id}>
+                <Link href={`/reservas/${r.id}`}>
+                  Reserva N° {r.id} · {r.cliente} · entrada {r.fechaEntrada.split('-').reverse().join('/')}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {lista.length === 0 ? (
         <p>Todavía no hay habitaciones cargadas.</p>
+      ) : visibles.length === 0 ? (
+        <p>No hay habitaciones en ese estado.</p>
       ) : (
         <table className="tabla">
           <thead>
@@ -242,7 +343,7 @@ export default function TablaHabitaciones() {
             </tr>
           </thead>
           <tbody>
-            {lista.map((habitacion) => {
+            {visibles.map((habitacion) => {
               const faltan = minutosRestantes(habitacion);
 
               return (
@@ -289,12 +390,58 @@ export default function TablaHabitaciones() {
                     <button className="boton boton-secundario" onClick={() => setFormulario(habitacion)}>
                       Editar
                     </button>
+                    {puedeCorregir(habitacion) && (
+                      <button
+                        className="boton boton-secundario"
+                        title="Deshacer un cambio de estado registrado por error"
+                        onClick={() => abrirCorreccion(habitacion)}
+                      >
+                        Corregir
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+      )}
+
+      {/* Ventana para corregir un cambio de estado registrado por error (sección 3.5) */}
+      {corrigiendo && (
+        <div className="modal-fondo">
+          <form className="modal" onSubmit={confirmarCorreccion}>
+            <h2>Corregir cambio · {nombreLargo(corrigiendo.habitacion)}</h2>
+            <p>
+              Ahora está <b>{ETIQUETAS[corrigiendo.habitacion.estado].toLowerCase()}</b>. Elegí el estado en el que tenía
+              que quedar. Solo se puede corregir dentro de los {MINUTOS_CORRECCION} minutos siguientes al cambio.
+            </p>
+            <div className="campos" style={{ gridTemplateColumns: '1fr' }}>
+              <label>
+                Volver a
+                <select
+                  value={corrigiendo.destino}
+                  onChange={(e) => setCorrigiendo({ ...corrigiendo, destino: e.target.value as EstadoHabitacion })}
+                >
+                  {opcionesCorreccion(corrigiendo.habitacion).map((estado) => (
+                    <option key={estado} value={estado}>
+                      {ETIQUETAS[estado]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {errorCorreccion && <p className="aviso" style={{ marginTop: 10 }}>{errorCorreccion}</p>}
+            <div className="acciones" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
+              <button type="button" className="boton boton-secundario" onClick={() => setCorrigiendo(null)}>
+                Volver
+              </button>
+              <button type="submit" className="boton">
+                Confirmar corrección
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </>
   );

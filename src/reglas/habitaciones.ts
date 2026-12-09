@@ -33,3 +33,14 @@ export function validarCambio(
 
   return null;
 }
+
+// Sección 3.5: corrección de un cambio registrado por error.
+// Solo dentro de los 15 minutos siguientes al último cambio, y solo hacia un estado que,
+// según la tabla de transiciones, puede pasar al estado actual (así no se saltea la limpieza).
+export const MINUTOS_CORRECCION = 15;
+
+export function estadosParaCorregir(estadoActual: EstadoHabitacion): EstadoHabitacion[] {
+  return (Object.keys(TRANSICIONES) as EstadoHabitacion[]).filter((origen) =>
+    TRANSICIONES[origen].includes(estadoActual)
+  );
+}

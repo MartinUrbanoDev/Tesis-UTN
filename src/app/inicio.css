@@ -61,3 +61,28 @@
   font-weight: 600;
   font-size: 14px;
 }
+
+/* Bloques del inicio: General, Con reserva y Sin reserva */
+.inicio-bloque {
+  margin-bottom: 36px;
+}
+
+.inicio-bloque-titulo {
+  font-size: 22px;
+  color: #2f4f3e;
+  margin: 0 0 4px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid #dfe8e2;
+}
+
+.inicio-bloque-detalle {
+  color: #666;
+  font-size: 14px;
+  margin: 6px 0 16px;
+}
+
+@media (max-width: 800px) {
+  .inicio-tarjetas {
+    grid-template-columns: 1fr;
+  }
+}

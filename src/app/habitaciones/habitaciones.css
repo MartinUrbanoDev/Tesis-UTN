@@ -212,3 +212,149 @@
   font-size: 12px;
   color: #6b5200;
 }
+/* ----- Reservas, pagos y clientes ----- */
+
+/* Pestañas para filtrar */
+.pestanas {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pestana {
+  background: white;
+  border: 1px solid #ccd2cf;
+  border-radius: 20px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pestana.activa {
+  background: #2f4f3e;
+  border-color: #2f4f3e;
+  color: white;
+}
+
+/* Etiqueta del estado de la reserva */
+.estado-reserva,
+.estado-pago {
+  display: inline-block;
+  color: white;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  vertical-align: middle;
+}
+
+.estado-reserva.PENDIENTE     { background: #d9a015; }
+.estado-reserva.CONFIRMADA    { background: #2f9a4c; }
+.estado-reserva.CONCRETADA    { background: #3c6bc4; }
+.estado-reserva.CANCELADA     { background: #8a8f94; }
+.estado-reserva.NO_PRESENTADO { background: #d24646; }
+
+.estado-pago.PENDIENTE  { background: #d9a015; }
+.estado-pago.CONFIRMADO { background: #2f9a4c; }
+.estado-pago.ANULADO    { background: #8a8f94; }
+
+/* Filas especiales */
+.fila-vencida td        { background: #fff8e1; }
+.fila-no-disponible td  { color: #9aa0a6; }
+.fila-anulada td        { color: #9aa0a6; text-decoration: line-through; }
+.fila-elegida td        { background: #eef8f0; }
+
+/* Totales de una reserva o estadía */
+.resumen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin-top: 14px;
+  color: #2f4f3e;
+}
+
+/* Etiqueta chica (por ejemplo, "Afiliado") */
+.chip {
+  display: inline-block;
+  margin-left: 8px;
+  background: #edf2fc;
+  color: #3c6bc4;
+  border-radius: 12px;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Casilla de verificación dentro de un formulario */
+.campos label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Botón para acciones que no se pueden deshacer */
+.boton-peligro {
+  background: #d24646;
+}
+
+.boton-peligro:hover {
+  background: #b83a3a;
+}
+
+/* Los links con forma de botón */
+a.boton {
+  display: inline-block;
+  text-decoration: none;
+}
+
+
+/* Atajos del panel de habitaciones: un acceso directo por estado con su cantidad */
+.atajos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.atajo {
+  background: white;
+  border: 1px solid #ccd2cf;
+  border-left: 6px solid #8a8f94;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #2b3a33;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.atajo:hover { background: #f4f6f5; }
+
+.atajo.LIBRE       { border-left-color: #2f9a4c; }
+.atajo.OCUPADA     { border-left-color: #d24646; }
+.atajo.EN_LIMPIEZA { border-left-color: #d9a015; }
+.atajo.CLAUSURADA  { border-left-color: #3c6bc4; }
+
+.atajo.activo.LIBRE       { background: #2f9a4c; color: white; }
+.atajo.activo.OCUPADA     { background: #d24646; color: white; }
+.atajo.activo.EN_LIMPIEZA { background: #d9a015; color: white; }
+.atajo.activo.CLAUSURADA  { background: #3c6bc4; color: white; }
+
+.atajo.todas {
+  border-left-color: #2f4f3e;
+  font-weight: 500;
+}
+
+.barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Situación de pago de la reserva (se calcula, no se guarda) */
+.situacion-pago { font-weight: 600; }
+.situacion-pago.SIN_PAGOS    { color: #8a8f94; }
+.situacion-pago.SENA_PAGADA  { color: #3c6bc4; }
+.situacion-pago.PAGO_PARCIAL { color: #d9a015; }
+.situacion-pago.PAGADA       { color: #2f9a4c; }

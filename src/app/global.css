@@ -37,8 +37,10 @@ body {
 .menu-links {
   display: flex;
   align-items: center;
-  gap: 24px;
-  font-size: 15px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 18px;
+  font-size: 14px;
 }
 
 .menu-links a:hover {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Habitacion, EstadoHabitacion } from '@/data/habitaciones';
 import '../habitaciones/habitaciones.css';
 
@@ -57,8 +58,13 @@ export default function IngresoPage() {
   const [fechaSalida, setFechaSalida] = useState('');
   // Habitación elegida desde el panel (/ingreso?habitacion=...)
   const [habitacionElegida, setHabitacionElegida] = useState<number | null>(null);
+  // Check-in de una reserva (/ingreso?reserva=...): se usan sus habitaciones y su fecha de salida (RN13, RN22, RN26)
+  const [reserva, setReserva] = useState<{ id: number; cliente: string; fechaSalida: string; habitaciones: number[] } | null>(null);
   // Fecha mínima del calendario (mañana). Se calcula al tocar el campo, no al dibujar la página.
   const [minFecha, setMinFecha] = useState('');
+  // Fecha de ingreso: siempre es hoy (el check-in se registra en el momento en que llega la persona).
+  // Se calcula en el navegador al abrir la pantalla; la fecha y hora exactas las guarda el back al confirmar.
+  const [fechaIngreso, setFechaIngreso] = useState('');
 
   // Búsqueda por DNI
   const [dniBuscado, setDniBuscado] = useState('');
@@ -79,6 +85,8 @@ export default function IngresoPage() {
     const parametros = new URLSearchParams(window.location.search);
     const dniInicial = parametros.get('dni');
     const habitacionInicial = Number(parametros.get('habitacion'));
+    const reservaInicial = Number(parametros.get('reserva'));
+    const tomarFechaDeHoy = setTimeout(() => setFechaIngreso(fechaLocal(new Date())), 0);
 
     fetch('/api/habitaciones', { cache: 'no-store' })
       .then((respuesta) => respuesta.json())
@@ -88,6 +96,26 @@ export default function IngresoPage() {
         if (Number.isInteger(habitacionInicial) && habitacionInicial > 0) setHabitacionElegida(habitacionInicial);
       })
       .catch(() => setError('No se pudieron cargar las habitaciones.'));
+
+    if (Number.isInteger(reservaInicial) && reservaInicial > 0) {
+      fetch(`/api/reservas/${reservaInicial}`, { cache: 'no-store' })
+        .then((respuesta) => respuesta.json().then((json) => ({ ok: respuesta.ok, json })))
+        .then(({ ok, json }) => {
+          if (!ok) throw new Error(json.error ?? 'No se pudo cargar la reserva.');
+          const r = json.datos;
+          setReserva({
+            id: r.id,
+            cliente: `${r.cliente.nombre} ${r.cliente.apellido}`,
+            fechaSalida: r.fechaSalida,
+            habitaciones: r.detalles.map((d: { idHabitacion: number }) => d.idHabitacion),
+          });
+          setFechaSalida(r.fechaSalida);
+          if (r.detalles.length === 1) setHabitacionElegida(r.detalles[0].idHabitacion);
+        })
+        .catch((e) => setError(e.message));
+    }
+
+    return () => clearTimeout(tomarFechaDeHoy);
   }, []);
 
   async function recargarHabitaciones() {
@@ -229,6 +257,7 @@ export default function IngresoPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          idReserva: reserva?.id ?? null,
           dniResponsable,
           fechaSalidaPrevista: fechaSalida,
           huespedes: asignaciones.map((a) => ({
@@ -249,7 +278,8 @@ export default function IngresoPage() {
         return;
       }
 
-      setAviso('Ingreso registrado. Las habitaciones quedaron ocupadas.');
+      setAviso(json.mensaje ?? 'Ingreso registrado. Las habitaciones quedaron ocupadas.');
+      setReserva(null);
       setAsignaciones([]);
       setDniResponsable(null);
       setFechaSalida('');
@@ -265,7 +295,14 @@ export default function IngresoPage() {
   return (
     <main className="pagina">
       <h1 className="titulo">Registrar ingreso</h1>
-      <p className="subtitulo">Check-in de una estadía sin reserva previa</p>
+      <p className="subtitulo">
+        {reserva ? `Check-in de la reserva N° ${reserva.id} · ${reserva.cliente}` : 'Check-in'}
+      </p>
+      {reserva && (
+        <p className="aviso">
+          Se usan las habitaciones de la reserva y su fecha de salida. <Link href={`/reservas/${reserva.id}`}>Ver la reserva</Link>
+        </p>
+      )}
 
       {aviso && <p className="aviso">{aviso}</p>}
       {error && <p className="aviso">{error}</p>}
@@ -344,7 +381,7 @@ export default function IngresoPage() {
                       onChange={(e) => asignarHabitacion(a.huesped.dni, e.target.value ? Number(e.target.value) : null)}
                     >
                       <option value="">Elegir…</option>
-                      {habitaciones.map((h) => (
+                      {habitaciones.filter((h) => !reserva || reserva.habitaciones.includes(h.id)).map((h) => (
                         <option key={h.id} value={h.id} disabled={h.estado !== 'LIBRE'}>
                           {nombreHabitacion(h)} · {h.ubicacion} · {plazas(h)} plazas
                           {h.estado !== 'LIBRE' ? ` — ${NO_DISPONIBLE[h.estado]}` : ''}
@@ -368,17 +405,22 @@ export default function IngresoPage() {
         )}
       </section>
 
-      {/* 2. Fecha de salida prevista */}
+      {/* 2. Fechas: el ingreso es hoy y no se puede cambiar; la salida la elige el encargado */}
       <section className="formulario">
-        <h2>2. Fecha de salida prevista</h2>
+        <h2>2. Fechas</h2>
         <div className="campos">
           <label>
-            Fecha (la salida es a las 10:00)
+            Fecha de ingreso (hoy)
+            <input type="date" value={fechaIngreso} disabled readOnly />
+          </label>
+          <label>
+            Fecha de salida prevista (la salida es a las 10:00)
             <input
               type="date"
               min={minFecha || undefined}
               onFocus={() => setMinFecha(fechaLocal(new Date(Date.now() + 24 * 60 * 60 * 1000)))}
               value={fechaSalida}
+              disabled={reserva !== null}
               onChange={(e) => setFechaSalida(e.target.value)}
             />
           </label>
