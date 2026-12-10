@@ -362,3 +362,36 @@ a.boton {
 /* Atajo "Ir a la habitación": la habitación buscada se resalta */
 .fila-resaltada td { box-shadow: inset 0 2px 0 #2f4f3e, inset 0 -2px 0 #2f4f3e; font-weight: 600; }
 .aviso-atajo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Campos dentro de las tablas (habitación de cada huésped en el ingreso, líneas de un pago):
+   mismo estilo que los campos de los formularios */
+.tabla select,
+.tabla input:not([type='radio']):not([type='checkbox']) {
+  padding: 8px 10px;
+  border: 1px solid #ccd2cf;
+  border-radius: 8px;
+  font-size: 14px;
+  background: white;
+  color: #263445;
+  font-family: inherit;
+}
+
+.tabla select {
+  min-width: 260px;
+  cursor: pointer;
+}
+
+.tabla select:focus,
+.tabla input:focus {
+  outline: none;
+  border-color: #2f4f3e;
+  box-shadow: 0 0 0 2px rgba(47, 79, 62, 0.15);
+}
+
+/* Botón de "Responsable": verde del sistema y un poco más grande */
+.tabla input[type='radio'] {
+  accent-color: #2f4f3e;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
